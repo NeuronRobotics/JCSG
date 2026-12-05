@@ -1,4 +1,9 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.CSG;
+import eu.mihosoft.vrl.v3d.ColinearPointsException;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Vector3d;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,12 +16,12 @@ import org.w3c.dom.NodeList;
 import com.neuronrobotics.manifold3d.CSGManifold3d;
 
 /** Exact test-only SVG point lists; no simplification, transforms, paths, or source writes. */
-final class LoftTestArtifacts {
+public final class LoftTestArtifacts {
 	static final Path ROOT = Paths.get("loft-test-cases");
 	private LoftTestArtifacts() {
 	}
 
-	static Polygon profile(String name) throws ColinearPointsException {
+	public static Polygon profile(String name) throws ColinearPointsException {
 		safeLabel(name);
 		return profile(ROOT.resolve("profiles").resolve(name + ".svg"));
 	}
@@ -79,8 +84,8 @@ final class LoftTestArtifacts {
 		}
 	}
 
-	static CSG loft(String label, Polygon first, Polygon second) throws Throwable {
-		return loft(label, first, second, Loft.Mode.OPTIMIZED, Loft.SearchOptions.DEFAULT);
+	public static CSG loft(String label, Polygon first, Polygon second) throws Throwable {
+		return loft(label, first, second, Loft.Mode.NEAREST_BOUNDARY, Loft.SearchOptions.DEFAULT);
 	}
 
 	static CSG loft(String label, Polygon first, Polygon second, Loft.Mode mode) throws Throwable {
@@ -103,7 +108,7 @@ final class LoftTestArtifacts {
 	}
 
 	/** Clear only this explicitly named test case's generated meshes before reading its sources. */
-	static void beginCase(String label) {
+	public static void beginCase(String label) {
 		safeLabel(label);
 		Path directory = ROOT.resolve("results").resolve(label);
 		try {

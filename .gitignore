@@ -49,3 +49,4 @@ html
 /Manifold-SVGExportTest.svg
 
 /loft-test-cases/**/*.3mf
+/loft-test-cases/results

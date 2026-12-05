@@ -1,4 +1,9 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.CSG;
+import eu.mihosoft.vrl.v3d.ColinearPointsException;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Vector3d;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -14,33 +19,49 @@ public final class Loft {
 	private Loft() {
 	}
 
-	/** Correspondence policy; optimized searches candidates, fast retains index/greedy correspondence. */
+	/** Straight ruled correspondence, nearest refinement, original-vertex search, or greedy correspondence. */
 	public enum Mode {
-		OPTIMIZED, FAST
+		/** One-to-one arc-length correspondence with straight, subdivided ruled sides. */
+		SMOOTH_RULED,
+		/** Insert nearest edge-interior points and prioritize their connectors. */
+		NEAREST_BOUNDARY,
+		/** Search original-vertex correspondences without inserting boundary points. */
+		OPTIMIZED,
+		/** Retain original vertices with index/greedy correspondence. */
+		FAST
 	}
 
 	/** Explicit search budgets; no budget guarantees a complete search. */
 	public static final class SearchOptions {
-		/** Sixteen seams, at most 65,536 full-grid states, and 32-cell half bands. */
+		/** Sixteen seams, 65,536 full-grid states, 32-cell half bands, and sixteen surface segments. */
 		public static final SearchOptions DEFAULT = new SearchOptions(16, 65536, 32);
-		/** Maximum nearest-point seams sampled across canonicalized contour orders. */
+		/** Maximum seams (uniform phases for SMOOTH_RULED) sampled across canonicalized contour orders. */
 		public final int maxSeams;
 		/** Full fixed-seam DP is used only when (n+1)*(m+1) fits this threshold. */
 		public final int fullGridCells;
 		/** Half-width in the shorter contour; large grids try this width and twice it. */
 		public final int bandWidth;
+		/** Height subdivisions of each bilinear ruled patch; ignored by other modes. */
+		public final int surfaceSegments;
 		public SearchOptions(int maxSeams, int fullGridCells, int bandWidth) {
+			this(maxSeams, fullGridCells, bandWidth, 16);
+		}
+
+		public SearchOptions(int maxSeams, int fullGridCells, int bandWidth, int surfaceSegments) {
+			if (surfaceSegments < 1)
+				throw new IllegalArgumentException("Surface segments must be positive");
 			if (maxSeams < 1 || fullGridCells < 1 || bandWidth < 1 || bandWidth > (Integer.MAX_VALUE - 1) / 2)
 				throw new IllegalArgumentException("Search budgets must be positive and band widths representable");
 			this.maxSeams = maxSeams;
 			this.fullGridCells = fullGridCells;
 			this.bandWidth = bandWidth;
+			this.surfaceSegments = surfaceSegments;
 		}
 	}
 
-	/** Builds a validated original-vertex ribbon; defaults to optimized correspondence. */
+	/** Builds a validated boundary-preserving ribbon; defaults to smooth straight ruled correspondence. */
 	public static CSG polygons(Polygon first, Polygon second) throws Throwable {
-		return polygons(first, second, Mode.OPTIMIZED);
+		return polygons(first, second, Mode.SMOOTH_RULED);
 	}
 
 	public static CSG polygons(Polygon first, Polygon second, Mode mode) throws Throwable {
@@ -48,14 +69,34 @@ public final class Loft {
 	}
 
 	/**
-	 * Searches additive-cost candidate paths, then checks their geometry independently.
+	 * Searches candidate paths, then checks their geometry independently.
+	 * SMOOTH_RULED matches normalized arc length one-to-one, retaining every original
+	 * corner in common refined rings. It ranks maxSeams uniform cyclic phases by their
+	 * worst bilinear-patch corner-normal variation, then the exact integral of squared
+	 * connector distance, and validates complete side meshes in score order.
+	 * Opposing normalized knots within EPSILON/max(perimeters) share
+	 * a parameter while retaining their exact original positions. No finite arc is
+	 * collapsed. Each connector is straight; surfaceSegments height bands approximate
+	 * each bilinear patch with maximum positional error |a0-a1-b0+b1|/(4*surfaceSegments).
+	 * The default sixteen bands reduce this error sixteenfold versus one diagonal; this is
+	 * a relative tessellation policy, not an absolute accuracy or C1 smoothness promise.
+	 * Original hard corners remain creases. Phase search is bounded, not globally optimal.
+	 * Mapping costs O(maxSeams*(n+m)*log(n+m)); surface size is O(surfaceSegments*(n+m)).
+	 * NEAREST_BOUNDARY projects original vertices onto the opposing boundary once;
+	 * distance ties, endpoint snapping and deduplication use Plane.getEPSILON();
+	 * nearest connections are accurate within this model tolerance. It adds at most
+	 * n+m points total, shared by caps and sides, without moving original vertices.
+	 * Candidates maximize distinct nearest-pair connectors before minimizing summed
+	 * squared connector lengths. Incompatible nearest pairs are not forced; bounded
+	 * seam/band search and geometric rejection preclude a global guarantee. If no DP
+	 * candidate embeds, the collision-aware fallback retains the refined boundaries.
 	 * No globally optimal embedded mesh or exhaustive search is promised; failure means
 	 * no valid candidate was found within the selected budgets. Caps use PolygonUtil
 	 * and indexing uses CSG's shared mesh construction. Equal counts always use
 	 * Extrude.monotoneExtrude; optimized mode searches cyclic correspondences.
 	 * Inputs must be simple planar contours strictly separated by each other's
 	 * planes; touching and coplanar pairs cannot enclose a supported volume.
-	 * For N=max(n,m), M=min(n,m), each DP uses O(N*M) states below the
+	 * For refined counts N=max(n,m), M=min(n,m), each DP uses O(N*M) states below the
 	 * full-grid threshold, otherwise O(N*min(M,bandWidth)) states (constant
 	 * factors include the doubled-band alternative). Collision validation is
 	 * separate and can be quadratic in n+m. FAST ignores search budgets.
@@ -74,10 +115,24 @@ public final class Loft {
 		double secondSide = LoftGeometry.side(first, second);
 		Polygon a = firstSide > 0 ? first.clone() : reverse(first);
 		Polygon b = secondSide < 0 ? second.clone() : reverse(second);
+		List<Polygon> sides;
+		if (mode == Mode.SMOOTH_RULED) {
+			LoftSmoothRuled ruled = new LoftSmoothRuled(a, b, options);
+			a = ruled.first;
+			b = ruled.second;
+			sides = ruled.sides;
+		} else if (mode == Mode.NEAREST_BOUNDARY) {
+			LoftNearestBoundary refined = new LoftNearestBoundary(a, b);
+			a = refined.first;
+			b = refined.second;
+			sides = LoftOptimized.sides(a, b, options, refined.preference);
+		} else {
+			sides = mode == Mode.FAST ? LoftGreedy.sides(a, b) : LoftOptimized.sides(a, b, options);
+		}
 		ArrayList<Polygon> faces = new ArrayList<>();
 		faces.addAll(PolygonUtil.triangulatePolygon(a.flipped()));
 		faces.addAll(PolygonUtil.triangulatePolygon(b.clone()));
-		faces.addAll(mode == Mode.FAST ? LoftGreedy.sides(a, b) : LoftOptimized.sides(a, b, options));
+		faces.addAll(sides);
 		// Strict opposing halfspaces separate cap interiors from every side triangle;
 		CSG mesh = new CSG().processPolygonsToTriangles(faces, CSG.VertexIndexing.EXACT);
 		LoftTopology.validateClosedEdges(mesh);
@@ -97,7 +152,10 @@ public final class Loft {
 		if (!Double.isFinite(result.getVolume()) || result.getVolume() <= 0 || !Double.isFinite(result.getSurfaceArea())
 				|| result.getSurfaceArea() <= 0)
 			throw new IllegalArgumentException("Loft has no finite positive volume and area");
-		return result;
+		// Measurement must not replace the validated boundary correspondence with native retriangulation;
+		mesh.setVolume(result.getVolume());
+		mesh.setSurfaceArea(result.getSurfaceArea());
+		return mesh;
 	}
 
 	private static Polygon reverse(Polygon polygon) throws ColinearPointsException {

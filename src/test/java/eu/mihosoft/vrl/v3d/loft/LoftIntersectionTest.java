@@ -1,4 +1,9 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.ColinearPointsException;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Transform;
+import eu.mihosoft.vrl.v3d.Vector3d;
 
 import static org.junit.Assert.fail;
 
@@ -7,6 +12,15 @@ import java.util.Arrays;
 import org.junit.Test;
 
 public class LoftIntersectionTest {
+	@Test
+	public void acceptsNarrowFansMeetingOnlyAtTheirApex() throws Exception {
+		LoftGeometry.validateMesh(Arrays.asList(
+				triangle(2.45692878089645, 2.6850836677727004, 6, 2.4653085433448254, 2.680600997795453, 6, 1,
+						2.600616479383869, 0),
+				triangle(2.4400050159227633, 2.693971460889654, 6, 2.4484941659029342, 2.689540544737067, 6, 1,
+						2.600616479383869, 0)));
+	}
+
 	@Test
 	public void acceptsAdjacentCoplanarFaces() throws Exception {
 		LoftGeometry

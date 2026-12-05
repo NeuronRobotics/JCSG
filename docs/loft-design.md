@@ -3,7 +3,9 @@
 ## API and output
 
 ```java
-CSG solid = Loft.polygons(first, second); // OPTIMIZED by default
+import eu.mihosoft.vrl.v3d.loft.Loft;
+
+CSG solid = Loft.polygons(first, second); // SMOOTH_RULED by default
 double volume = solid.getVolume();
 double surfaceArea = solid.getSurfaceArea();
 ```
@@ -14,21 +16,29 @@ other contour's plane. This excludes touching contours and an intersection of
 the two planes through either contour. Coplanar contours cannot enclose volume
 and are rejected, including disjoint coplanar contours.
 
-Equal vertex counts use `Extrude.monotoneExtrude`. Optimized mode searches cyclic
-correspondences; fast mode preserves index correspondence after anchor-preserving
-winding normalization. Unequal counts use triangles that span both contours,
-preserving their boundary edges without resampling. This is ribbon triangulation,
-rather than general surface reconstruction.
+All loft implementation classes live in `eu.mihosoft.vrl.v3d.loft`. `Loft` is the
+public entry point; correspondence and validation helpers remain package-private.
+
+The default `SMOOTH_RULED` mode spreads correspondence continuously around both
+outlines and subdivides straight ruled side patches. `NEAREST_BOUNDARY` instead
+prioritizes individually nearest edge-point connections. `OPTIMIZED` searches
+original-vertex correspondences; `FAST` retains index/greedy correspondence.
+The modes retain the input outlines, and use shared `Extrude.monotoneExtrude` for
+matched rings. Ruled mode adds points along straight generators, rather than
+bending the connections into curves.
 
 ```java
 CSG fast = Loft.polygons(first, second, Loft.Mode.FAST);
-Loft.SearchOptions options = new Loft.SearchOptions(16, 65536, 32);
-CSG optimized = Loft.polygons(first, second, Loft.Mode.OPTIMIZED, options);
+Loft.SearchOptions options = new Loft.SearchOptions(16, 65536, 32, 32);
+CSG finer = Loft.polygons(first, second, Loft.Mode.SMOOTH_RULED, options);
 ```
 
-The three search options are maximum seam candidates, the full-grid state
-threshold, and the band half-width. The shown values are the defaults. They bound
-search coverage, rather than imposing an input vertex limit.
+The options are maximum seam/phase candidates, the DP full-grid state threshold,
+the DP band half-width, and height subdivisions (`surfaceSegments`). The default
+height subdivision is 16; the example requests 32. The three-argument constructor
+remains available and uses 16 subdivisions. Ruled mode uses the phase and height
+options; the other two budgets apply to DP modes. These are search/resolution
+controls, rather than input vertex limits.
 
 ## Implemented checks
 
@@ -50,14 +60,108 @@ search coverage, rather than imposing an input vertex limit.
 - Pass the mesh through Manifold for native validity checking, volume and surface
   area. Propagate native failures and reject nonpositive or nonfinite metrics.
 
-Boundary vertices are preserved in the constructed mesh. Native import/export may
-simplify redundant vertices; the measured result is not an index-stable copy of
-the input contours.
+The returned solid retains the validated constructed mesh. Native measurements
+are copied onto that mesh instead of replacing its correspondence with native
+retriangulation. A later native export/import can still simplify redundant
+vertices; exported index numbering is not a correspondence API.
 
 Geometric decisions use JCSG's `Plane.getEPSILON()` as a model-space length
 tolerance, with its square for projected contour area. These are floating-point,
 tolerance-based checks, rather than certified exact 3D predicates. Features and
 clearances at or below that tolerance are outside the supported resolution.
+
+## Smooth ruled correspondence
+
+Nearest connections alone can create pinches. In the previous 1,024-point L/oval
+output, one top vertex was the apex of a fan spanning roughly 44% of the L
+perimeter. Increasing oval resolution did not remove that many-to-one mapping.
+A separate defect came from approximating a warped ruled patch with just two
+triangles: its diagonal became a visible artificial crease.
+
+`LoftSmoothRuled` addresses both causes:
+
+1. Parameterize each outline by normalized arc length and sample bounded cyclic
+   phases. Merge the original vertex parameters from both profiles into common
+   rings, inserting points along existing edges. Every original corner remains
+   exact. Both contours advance on every interval, so a finite boundary arc
+   cannot collapse onto one opposite corner.
+2. Rank candidate phases first by their worst bilinear-patch corner-normal
+   variation, then by integrated squared connector distance. Normal variation is
+   an intrinsic twist score independent of tessellation count. This is a
+   lexicographic smoothness preference, rather than an arbitrary weighted sum or
+   a global optimality guarantee. The L/oval regression requires less diagonal
+   creasing than distance-only phase selection, with less than 5% extra integrated
+   squared distance for that fixture.
+3. Build height bands through linear interpolation of matched endpoint pairs.
+   All sampled generator lines remain straight. Reuse exact endpoint rings for
+   the shared cap triangulation and check the entire generated side mesh for
+   intersections before native measurement.
+
+For a patch with endpoint edges `(a0,a1)` and `(b0,b1)`, using `h` height bands
+bounds the positional discrepancy from its bilinear surface by
+`|a0-a1-b0+b1|/(4*h)`. Sixteen bands reduce this discrepancy sixteenfold compared
+with one diagonal. This is a tessellation bound, not a guarantee of C1 continuity
+or of a fixed maximum normal-angle error. The original polygon corners remain
+real creases. Increasing `surfaceSegments` refines the approximation without
+changing the source outlines or introducing curved generators.
+
+Opposing normalized knots within `EPSILON/max(perimeters)` can share a parameter
+while retaining their exact original corner positions. Same-contour corners are
+never discarded. Remaining intervals that cannot be represented above the model
+tolerance are rejected, rather than silently collapsed.
+
+Mapping work is `O(maxSeams*(n+m)*log(n+m))`, and the side mesh has
+`O(surfaceSegments*(n+m))` triangles. Complete intersection checking still has a
+quadratic worst case. Uniform phase sampling is bounded; canonical starts make
+it independent of cyclic input labels, but do not guarantee selection of the
+same geometric phase under every rigid rotation.
+
+### L/oval regression measurements
+
+The following compare one band with the default 16 bands on the same selected
+mapping, isolating the artificial diagonal crease:
+
+| Profile | Maximum diagonal angle, 1 band | Maximum diagonal angle, 16 bands | Bilinear positional-error bound, 16 bands |
+| --- | ---: | ---: | ---: |
+| L to oval20 | 114.83 degrees | 14.51 degrees | 0.01940 mm |
+| L to oval1024 | 108.31 degrees | 10.81 degrees | 0.000381 mm |
+
+The dense L/oval default loft measured approximately 2.6 to 2.9 seconds locally,
+including export and test assertions. These are observations, not runtime
+thresholds. Before/after 3MFs are in
+`loft-test-cases/results/LoftSmoothRuledTest/concaveComparisons/`.
+
+## Nearest boundary correspondence
+
+`LoftNearestBoundary` projects each original vertex to the nearest point on the
+opposing contour's line segments, including segment interiors. Segment queries
+use a spatial index in the target polygon's own plane. For a planar boundary, the
+normal-distance component is constant, so plane-local nearest queries have the
+same minimizer as 3D distance without losing pruning to the interplane gap.
+
+Refinement is one bidirectional pass over original vertices only. Insertions are
+sorted along their existing edges, nearby endpoints are snapped, and duplicate
+insertions are merged with `Plane.getEPSILON()`. Distance ties within that tolerance
+are resolved geometrically from a fixed minimum, rather than by input index order.
+At most `n+m` points are added in total; new points do not recursively generate
+more projections. Caps and sides use the same refined contours.
+
+The search first maximizes distinct retained original-to-nearest-boundary
+connections, then minimizes summed squared connector lengths. A mutual nearest
+pair is one distinct connection. The two objectives are lexicographic; there is
+no arbitrary weight trading an exact nearest match against connection length.
+Nearest accuracy is within the model tolerance used for snapping and ties.
+
+Not every nearest pair can coexist with cyclic order and a non-crossing mesh.
+The preference applies to candidates found by the bounded search, rather than
+forcing incompatible pairs or guaranteeing a global optimum. Fallbacks retain
+the refined contours. This improves straight-line correspondence; it does not
+make the surface curved or guarantee tangent continuity.
+
+The square/diamond regression realizes all eight nearest original-vertex
+connections. A square-corner connection shortens from `sqrt(14)` (about 3.742) to
+`sqrt(9.5)` (about 3.082) by landing at the interior of a diamond edge. Separate
+3MF comparisons cover the diamond, dissimilar U shapes and L/oval cases.
 
 ## Optimized correspondence
 
@@ -68,8 +172,10 @@ of the input's cyclic starting index; it is not a rotation-invariant shape
 registration method.
 
 For unequal counts, each seam searches a two-index dynamic-programming grid.
-The additive objective is squared cross-contour connection length. It is a
-correspondence objective, rather than surface-area minimization.
+The original-vertex additive objective is squared cross-contour connection
+length. Nearest-boundary mode additionally prioritizes nearest-pair matches as
+described above. These are correspondence objectives, rather than surface-area
+minimization.
 
 - Grids within `fullGridCells` use every state, with a narrower band also offered
   as an alternative when it differs from the full grid.
@@ -84,7 +190,7 @@ correspondence objective, rather than surface-area minimization.
   can create a topological pinch even when pairwise face intersections occur
   only along shared edges.
 - Complete candidates undergo independent geometric intersection checking.
-  Among accepted DP candidates, the lowest-cost result is selected.
+  Among accepted DP candidates, the best correspondence score is selected.
 - If no DP candidate passes, collision-aware greedy walks are tried over the
   seams in both directions, beginning from the shorter contour. This fallback
   accepts the first valid result, rather than optimizing all fallback results.
@@ -105,7 +211,7 @@ reversals and translations.
 
 ## Complexity and shared geometry
 
-A full fixed-seam DP visits `O(n*m)` states. With the longer contour used for rows,
+Using working-contour counts after any refinement, a full fixed-seam DP visits `O(n*m)` states. With the longer contour used for rows,
 a width-`w` band uses `O(max(n,m)*min(min(n,m),w))` states, up to boundary constants.
 Costs use rolling rows; reconstruction stores one predecessor byte per visited
 state. Seam and path-family budgets multiply that work. Candidate intersection
@@ -202,11 +308,12 @@ collision-constrained optimality.
 
 A Delaunay-restricted construction offers a stronger by-construction geometric
 guarantee, at the cost of additional machinery, possible boundary subdivisions,
-and a restricted set of solvable inputs. It is not used here because the requested
-side triangulation uses the original boundary vertices and connections.
+and a restricted set of solvable inputs. It is not used here; nearest-boundary
+refinement only subdivides existing boundary edges and reuses the ribbon search,
+instead of introducing a general tetrahedralization-based reconstruction.
 
-The implementation is **boundary-preserving ribbon lofting with bounded
-correspondence optimization and explicit geometric validation**. This describes
+The implementation is **boundary-preserving lofting with bounded correspondence
+optimization, explicit geometric validation, and optional ruled-surface refinement**. This describes
 its guarantees more accurately than a universal state-of-the-art claim.
 
 ## Validation coverage
@@ -235,5 +342,14 @@ L-to-oval tests use 256 and 1,024 oval vertices in horizontal and vertical
 orientations. A local optimized-mode run measured approximately 0.66 to 0.72
 seconds for the 1,024-point cases, including native measurement and test assertions.
 These are observations on this machine, not asymptotic guarantees or benchmark
-thresholds. The final targeted run passed 44 tests; a separate shared-geometry and
-native regression selection passed 71 tests.
+thresholds. That original-vertex run preceded nearest-boundary refinement. Nearest-boundary
+mode can create substantially more side triangles: the 1,024-point L/oval case
+refines to roughly 1,900 side triangles and measured about 3.1 to 3.3 seconds in a
+later warmed run. Refinement itself was about 14 milliseconds; candidate search
+and intersection checking dominate the cost.
+
+The dense boundary tests exposed cancellation in the common polygon-plane normal
+calculation. `Plane.computeNormal` now sums translation-relative area vectors,
+which preserves concave winding while avoiding large absolute-coordinate
+products. A minimized narrow-fan regression verifies that faces meeting only at
+an apex are accepted without loosening intersection tolerances.

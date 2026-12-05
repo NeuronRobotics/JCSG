@@ -1,4 +1,9 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.CSG;
+import eu.mihosoft.vrl.v3d.ColinearPointsException;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Transform;
 
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.fail;
@@ -56,6 +61,33 @@ public class LoftMeasurementTest {
 				CSG.setManifold(previous);
 				backend.close();
 			}
+		}
+	}
+
+	@Test
+	public void measurementDoesNotReplaceValidatedCorrespondence() throws Throwable {
+		CSGManifold3d previous = CSG.getManifold();
+		final CSG[] measured = new CSG[1];
+		CSGManifold3d backend = new CSGManifold3d() {
+			@Override
+			public CSG calculateAreaAndSurfaceArea(CSG mesh) {
+				measured[0] = mesh;
+				CSG result = new CSG();
+				result.setVolume(48);
+				result.setSurfaceArea(80);
+				return result;
+			}
+		};
+		try {
+			CSG.setManifold(backend);
+			CSG result = Loft.polygons(square(0), square(3));
+			assertSame(measured[0], result);
+			org.junit.Assert.assertEquals(48, result.getVolume(), 0);
+			org.junit.Assert.assertEquals(80, result.getSurfaceArea(), 0);
+			LoftTopology.validateClosedEdges(result);
+		} finally {
+			CSG.setManifold(previous);
+			backend.close();
 		}
 	}
 

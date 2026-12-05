@@ -1,4 +1,8 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.CSG;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Transform;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;

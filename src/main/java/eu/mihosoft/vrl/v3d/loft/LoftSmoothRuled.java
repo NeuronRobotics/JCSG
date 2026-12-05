@@ -1,0 +1,191 @@
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.ColinearPointsException;
+import eu.mihosoft.vrl.v3d.Extrude;
+import eu.mihosoft.vrl.v3d.Plane;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Vector3d;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** Order-preserving arc-length correspondence and piecewise-linear straight ruled sides. */
+final class LoftSmoothRuled {
+	final Polygon first;
+	final Polygon second;
+	final List<Polygon> sides;
+
+	LoftSmoothRuled(Polygon a, Polygon b, Loft.SearchOptions options) throws ColinearPointsException {
+		Boundary aa = new Boundary(a.getPoints()), bb = new Boundary(b.getPoints());
+		List<Mapping> candidates = new ArrayList<>();
+		for (int i = 0; i < options.maxSeams; i++) {
+			try {
+				candidates.add(new Mapping(aa, bb, (double) i / options.maxSeams));
+			} catch (IllegalArgumentException rejected) {
+				// Unrepresentable knot intervals are not admissible correspondences;
+			}
+		}
+		Collections.sort(candidates, Comparator.comparingDouble((Mapping candidate) -> candidate.normalVariation)
+				.thenComparingDouble(candidate -> candidate.score));
+		IllegalArgumentException failure = new IllegalArgumentException(
+				"No valid smooth ruled phase within search budget");
+		for (Mapping mapping : candidates) {
+			Polygon start, end;
+			List<Polygon> mesh;
+			try {
+				start = Polygon.fromPoints(mapping.a, a.getStorage());
+				end = Polygon.fromPoints(mapping.b, b.getStorage());
+				mesh = bands(start, end, options.surfaceSegments);
+				LoftGeometry.validateMesh(mesh);
+			} catch (IllegalArgumentException | ColinearPointsException rejected) {
+				failure.addSuppressed(rejected);
+				continue;
+			}
+			first = start;
+			second = end;
+			sides = mesh;
+			return;
+		}
+		throw failure;
+	}
+
+	static List<Polygon> bands(Polygon a, Polygon b, int segments) throws ColinearPointsException {
+		List<Polygon> result = new ArrayList<>();
+		List<Vector3d> startPoints = a.getPoints(), endPoints = b.getPoints();
+		Polygon previous = a;
+		for (int row = 1; row <= segments; row++) {
+			Polygon next;
+			if (row == segments) {
+				next = b;
+			} else {
+				List<Vector3d> points = new ArrayList<>();
+				for (int i = 0; i < startPoints.size(); i++) {
+					Vector3d p = startPoints.get(i), q = endPoints.get(i);
+					points.add(p.plus(q.minus(p).times((double) row / segments)));
+				}
+				next = Polygon.fromPoints(points, a.getStorage());
+			}
+			List<Polygon> strip = Extrude.monotoneExtrude(next, previous);
+			if (strip.size() != 2 * startPoints.size())
+				throw new IllegalArgumentException("Degenerate ruled strip");
+			result.addAll(strip);
+			previous = next;
+		}
+		return result;
+	}
+
+	static final class Mapping {
+		final List<Vector3d> a = new ArrayList<>(), b = new ArrayList<>();
+		final double score;
+		final double normalVariation;
+
+		Mapping(Boundary first, Boundary second, double phase) {
+			// Coalesce only opposing knots within model resolution; retain both original corners;
+			double tolerance = Plane.getEPSILON() / Math.max(first.length, second.length);
+			List<Knot> knots = new ArrayList<>();
+			for (int i = 0; i < first.points.size(); i++)
+				knots.add(new Knot(first.knots[i], first.points.get(i), true));
+			for (int i = 0; i < second.points.size(); i++) {
+				double s = wrap(second.knots[i] - phase);
+				if (1 - s <= tolerance)
+					s = 0;
+				knots.add(new Knot(s, second.points.get(i), false));
+			}
+			Collections.sort(knots, Comparator.comparingDouble(knot -> knot.s));
+			List<Double> parameters = new ArrayList<>();
+			for (int i = 0; i < knots.size(); i++) {
+				Knot knot = knots.get(i);
+				Vector3d ap = knot.first ? knot.point : first.at(knot.s);
+				Vector3d bp = knot.first ? second.at(wrap(knot.s + phase)) : knot.point;
+				if (i + 1 < knots.size() && knots.get(i + 1).s - knot.s <= tolerance) {
+					Knot other = knots.get(++i);
+					if (knot.first == other.first)
+						throw new IllegalArgumentException("Original boundary knots are too close");
+					if (other.first)
+						ap = other.point;
+					else
+						bp = other.point;
+				}
+				a.add(ap);
+				b.add(bp);
+				parameters.add(knot.s);
+			}
+			double integral = 0, variation = 0;
+			for (int i = 0; i < a.size(); i++) {
+				int j = (i + 1) % a.size();
+				if (a.get(i).minus(a.get(j)).magnitude() <= Plane.getEPSILON()
+						|| b.get(i).minus(b.get(j)).magnitude() <= Plane.getEPSILON())
+					throw new IllegalArgumentException("Ruled mapping has an unrepresentable boundary interval");
+				Vector3d d0 = a.get(i).minus(b.get(i)), d1 = a.get(j).minus(b.get(j));
+				double interval = (j == 0 ? 1 : parameters.get(j)) - parameters.get(i);
+				integral += interval * (d0.dot(d0) + d0.dot(d1) + d1.dot(d1)) / 3;
+				Vector3d edgeA = a.get(j).minus(a.get(i)), edgeB = b.get(j).minus(b.get(i));
+				Vector3d[] normals = {edgeA.cross(d0), edgeA.cross(d1), edgeB.cross(d0), edgeB.cross(d1)};
+				// Bilinear patch normals are affine in the two surface parameters;
+				for (int k = 0; k < normals.length; k++) {
+					double length = normals[k].magnitude();
+					if (!Double.isFinite(length) || length == 0)
+						throw new IllegalArgumentException("Degenerate ruled patch tangent");
+					normals[k] = normals[k].dividedBy(length);
+				}
+				for (int p = 0; p < normals.length; p++)
+					for (int q = p + 1; q < normals.length; q++)
+						variation = Math.max(variation, 1 - Math.max(-1, Math.min(1, normals[p].dot(normals[q]))));
+			}
+			score = integral;
+			normalVariation = variation;
+		}
+	}
+
+	private static final class Knot {
+		final double s;
+		final Vector3d point;
+		final boolean first;
+		Knot(double s, Vector3d point, boolean first) {
+			this.s = s;
+			this.point = point;
+			this.first = first;
+		}
+	}
+
+	static final class Boundary {
+		final List<Vector3d> points;
+		final double[] knots;
+		final double length;
+		Boundary(List<Vector3d> source) {
+			points = new ArrayList<>(source);
+			int start = 0;
+			for (int i = 1; i < points.size(); i++) {
+				Vector3d p = points.get(i), q = points.get(start);
+				int comparison = Double.compare(p.x, q.x);
+				if (comparison == 0)
+					comparison = Double.compare(p.y, q.y);
+				if (comparison == 0)
+					comparison = Double.compare(p.z, q.z);
+				if (comparison < 0)
+					start = i;
+			}
+			Collections.rotate(points, -start);
+			knots = new double[points.size() + 1];
+			for (int i = 0; i < points.size(); i++)
+				knots[i + 1] = knots[i] + points.get(i).minus(points.get((i + 1) % points.size())).magnitude();
+			length = knots[points.size()];
+			for (int i = 0; i < knots.length; i++)
+				knots[i] /= length;
+		}
+
+		Vector3d at(double s) {
+			int index = java.util.Arrays.binarySearch(knots, s);
+			if (index >= 0)
+				return points.get(index % points.size());
+			index = -index - 2;
+			Vector3d p = points.get(index), q = points.get((index + 1) % points.size());
+			return p.plus(q.minus(p).times((s - knots[index]) / (knots[index + 1] - knots[index])));
+		}
+	}
+
+	private static double wrap(double value) {
+		return value - Math.floor(value);
+	}
+}

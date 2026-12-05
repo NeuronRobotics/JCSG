@@ -1,4 +1,11 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.CSG;
+import eu.mihosoft.vrl.v3d.ColinearPointsException;
+import eu.mihosoft.vrl.v3d.Extrude;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Transform;
+import eu.mihosoft.vrl.v3d.Vector3d;
 
 import static org.junit.Assert.*;
 import java.util.ArrayList;
@@ -56,7 +63,7 @@ public class LoftSearchTest {
 		for (double dx : new double[]{-1, 0, 1}) {
 			double expected = LoftTestArtifacts
 					.loft("LoftSearchTest/optimizedIsInvariantUnderAllLAnchorsAndOvalRelabelling/1" + "-dx=" + dx,
-							lShape(0, false), oval(20, 0, dx, 6))
+							lShape(0, false), oval(20, 0, dx, 6), Loft.Mode.OPTIMIZED)
 					.getVolume();
 			for (int anchor = 0; anchor < 6; anchor++) {
 				for (int shift : new int[]{0, 7, 19}) {
@@ -64,9 +71,10 @@ public class LoftSearchTest {
 						Polygon a = lShape(anchor, reverse), b = oval(20, shift, dx, 6);
 						if (reverse)
 							b = b.flipped();
-						CSG mesh = LoftTestArtifacts
-								.loft("LoftSearchTest/optimizedIsInvariantUnderAllLAnchorsAndOvalRelabelling/2" + "-dx="
-										+ dx + "-anchor=" + anchor + "-shift=" + shift + "-reverse=" + reverse, a, b);
+						CSG mesh = LoftTestArtifacts.loft(
+								"LoftSearchTest/optimizedIsInvariantUnderAllLAnchorsAndOvalRelabelling/2" + "-dx=" + dx
+										+ "-anchor=" + anchor + "-shift=" + shift + "-reverse=" + reverse,
+								a, b, Loft.Mode.OPTIMIZED);
 						assertEquals(expected, mesh.getVolume(), 1e-6);
 						LoftTopology.validateClosedEdges(mesh);
 						assertOriginalVertices(mesh, a, b);
@@ -86,7 +94,7 @@ public class LoftSearchTest {
 					mode);
 			assertEquals(48, mesh.getVolume(), 1e-6);
 			assertEquals(80, mesh.getSurfaceArea(), 1e-6);
-			assertOriginalVertices(mesh, a, b);
+			assertOriginalVertices(mesh, a, b, mode != Loft.Mode.SMOOTH_RULED);
 		}
 	}
 
@@ -110,7 +118,7 @@ public class LoftSearchTest {
 				LoftTestArtifacts.profile("dense-edge104").transformed(new Transform().translateZ(3)).getPoints());
 		Collections.rotate(sampled, 43);
 		CSG mesh = LoftTestArtifacts.loft("LoftSearchTest/highlyNonuniformBoundarySamplingPreservesAnalyticPrism/1",
-				bottom, Polygon.fromPoints(sampled));
+				bottom, Polygon.fromPoints(sampled), Loft.Mode.OPTIMIZED);
 		assertEquals(48, mesh.getVolume(), 1e-8);
 		assertEquals(80, mesh.getSurfaceArea(), 1e-8);
 		LoftTopology.validateClosedEdges(mesh);
@@ -165,10 +173,15 @@ public class LoftSearchTest {
 	}
 
 	private static void assertOriginalVertices(CSG mesh, Polygon a, Polygon b) {
+		assertOriginalVertices(mesh, a, b, true);
+	}
+
+	private static void assertOriginalVertices(CSG mesh, Polygon a, Polygon b, boolean onlyOriginals) {
 		List<Vector3d> originals = new ArrayList<>(a.getPoints());
 		originals.addAll(b.getPoints());
 		double[] vertices = mesh.getVertices();
-		assertEquals(originals.size() * 3, vertices.length);
+		if (onlyOriginals)
+			assertEquals(originals.size() * 3, vertices.length);
 		for (Vector3d point : originals) {
 			boolean found = false;
 			for (int i = 0; i < vertices.length; i += 3)

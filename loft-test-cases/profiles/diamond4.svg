@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="6mm" height="6mm" viewBox="-1 -5 6 6">
+<title>diamond4</title>
+<desc>Ground truth; SVG (x,-y) maps to model (x,y,0); one unit is one millimeter.</desc>
+<polygon id="profile" fill="#80b8df" stroke="none" points="2,1 5,-2 2,-5 -1,-2"/>
+</svg>

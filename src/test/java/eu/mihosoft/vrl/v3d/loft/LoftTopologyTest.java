@@ -1,4 +1,6 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.CSG;
 
 import static org.junit.Assert.fail;
 

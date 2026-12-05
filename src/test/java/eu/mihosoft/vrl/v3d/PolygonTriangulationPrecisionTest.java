@@ -1,5 +1,7 @@
 package eu.mihosoft.vrl.v3d;
 
+import eu.mihosoft.vrl.v3d.loft.LoftTestArtifacts;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 

@@ -1,4 +1,9 @@
-package eu.mihosoft.vrl.v3d;
+package eu.mihosoft.vrl.v3d.loft;
+
+import eu.mihosoft.vrl.v3d.ColinearPointsException;
+import eu.mihosoft.vrl.v3d.Extrude;
+import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Vector3d;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -7,6 +12,7 @@ import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.Optional;
+import java.util.function.ToIntBiFunction;
 
 /** Bounded candidate search; path costs do not encode history-dependent collisions. */
 final class LoftOptimized {
@@ -19,9 +25,14 @@ final class LoftOptimized {
 
 	static List<Polygon> sides(Polygon first, Polygon second, Loft.SearchOptions options)
 			throws ColinearPointsException {
+		return sides(first, second, options, (a, b) -> 0);
+	}
+
+	static List<Polygon> sides(Polygon first, Polygon second, Loft.SearchOptions options,
+			ToIntBiFunction<Vector3d, Vector3d> preference) throws ColinearPointsException {
 		List<Vector3d> a = canonical(first.getPoints()), b = canonical(second.getPoints());
 		if (a.size() == b.size())
-			return equalCount(a, b, options);
+			return equalCount(a, b, options, preference);
 		boolean swapped = a.size() < b.size();
 		if (swapped) {
 			List<Vector3d> t = a;
@@ -31,6 +42,7 @@ final class LoftOptimized {
 		List<int[]> seams = seams(a, b, options.maxSeams);
 		Optional<List<Polygon>> best = Optional.empty();
 		double bestCost = Double.POSITIVE_INFINITY;
+		int bestPreference = -1;
 		for (int[] seam : seams) {
 			boolean full = ((long) a.size() + 1) * ((long) b.size() + 1) <= options.fullGridCells;
 			int[] widths = full
@@ -40,14 +52,15 @@ final class LoftOptimized {
 				if (attempt > 0 && Math.min(widths[0], b.size()) == Math.min(widths[1], b.size()))
 					continue;
 				for (ClosingPolicy policy : ClosingPolicy.values()) {
-					Optional<List<Polygon>> path = path(a, b, seam[0], seam[1], widths[attempt], policy);
+					Optional<List<Polygon>> path = path(a, b, seam[0], seam[1], widths[attempt], policy, preference);
 					if (!path.isPresent())
 						continue;
 					List<Polygon> candidate = path.get();
 					double cost = cost(candidate);
+					int preferred = preference(candidate, preference);
 					// Restricting the same grid cannot improve its minimum additive cost;
-					if (cost >= bestCost)
-						break;
+					if (preferred < bestPreference || (preferred == bestPreference && cost >= bestCost))
+						continue;
 					try {
 						LoftGeometry.validateMesh(candidate);
 					} catch (IllegalArgumentException rejected) {
@@ -55,6 +68,7 @@ final class LoftOptimized {
 					}
 					best = Optional.of(candidate);
 					bestCost = cost;
+					bestPreference = preferred;
 					break;
 				}
 			}
@@ -91,17 +105,19 @@ final class LoftOptimized {
 		return best.get();
 	}
 
-	private static List<Polygon> equalCount(List<Vector3d> a, List<Vector3d> b, Loft.SearchOptions options)
-			throws ColinearPointsException {
+	private static List<Polygon> equalCount(List<Vector3d> a, List<Vector3d> b, Loft.SearchOptions options,
+			ToIntBiFunction<Vector3d, Vector3d> preference) throws ColinearPointsException {
 		Optional<List<Polygon>> best = Optional.empty();
 		double bestCost = Double.POSITIVE_INFINITY;
+		int bestPreference = -1;
 		for (int[] seam : seams(a, b, options.maxSeams)) {
 			List<Polygon> candidate = Extrude.monotoneExtrude(Polygon.fromPoints(rotate(b, seam[1])),
 					Polygon.fromPoints(rotate(a, seam[0])));
 			if (candidate.size() != 2 * a.size())
 				continue;
 			double cost = cost(candidate);
-			if (cost >= bestCost)
+			int preferred = preference(candidate, preference);
+			if (preferred < bestPreference || (preferred == bestPreference && cost >= bestCost))
 				continue;
 			try {
 				LoftGeometry.validateMesh(candidate);
@@ -110,6 +126,7 @@ final class LoftOptimized {
 			}
 			best = Optional.of(candidate);
 			bestCost = cost;
+			bestPreference = preferred;
 		}
 		if (!best.isPresent())
 			throw new IllegalArgumentException(
@@ -180,16 +197,24 @@ final class LoftOptimized {
 	/** Minimum additive path under the seam/band/closing policy; topology and embedding are filtered afterward. */
 	static Optional<List<Polygon>> path(List<Vector3d> a, List<Vector3d> b, int sa, int sb, int width,
 			ClosingPolicy closingPolicy) throws ColinearPointsException {
+		return path(a, b, sa, sb, width, closingPolicy, (x, y) -> 0);
+	}
+
+	private static Optional<List<Polygon>> path(List<Vector3d> a, List<Vector3d> b, int sa, int sb, int width,
+			ClosingPolicy closingPolicy, ToIntBiFunction<Vector3d, Vector3d> preference)
+			throws ColinearPointsException {
 		int n = a.size(), m = b.size();
 		int[] low = new int[n + 1];
 		byte[][] parent = new byte[n + 1][];
 		double[] previous = new double[0];
+		int[] previousPreference = new int[0];
 		for (int i = 0; i <= n; i++) {
 			int center = (int) ((long) i * m / n);
 			low[i] = (int) Math.max(0L, (long) center - width);
 			int high = (int) Math.min(m, (long) center + width);
 			parent[i] = new byte[high - low[i] + 1];
 			double[] current = new double[parent[i].length];
+			int[] currentPreference = new int[parent[i].length];
 			Arrays.fill(current, Double.POSITIVE_INFINITY);
 			for (int j = low[i]; j <= high; j++) {
 				int slot = j - low[i];
@@ -204,13 +229,20 @@ final class LoftOptimized {
 						? previous[j - low[i - 1]]
 						: Double.POSITIVE_INFINITY;
 				double left = slot > 0 ? current[slot - 1] : Double.POSITIVE_INFINITY;
-				double prefix = Math.min(above, left);
+				int abovePreference = Double.isFinite(above) ? previousPreference[j - low[i - 1]] : -1;
+				int leftPreference = Double.isFinite(left) ? currentPreference[slot - 1] : -1;
+				boolean chooseAbove = abovePreference > leftPreference
+						|| (abovePreference == leftPreference && above <= left);
+				double prefix = chooseAbove ? above : left;
 				if (!Double.isFinite(prefix))
 					continue;
 				current[slot] = prefix + squared(a.get((sa + i) % n), b.get((sb + j) % m));
-				parent[i][slot] = (byte) (above <= left ? 1 : 2);
+				currentPreference[slot] = (chooseAbove ? abovePreference : leftPreference)
+						+ preference.applyAsInt(a.get((sa + i) % n), b.get((sb + j) % m));
+				parent[i][slot] = (byte) (chooseAbove ? 1 : 2);
 			}
 			previous = current;
+			previousPreference = currentPreference;
 		}
 		if (!Double.isFinite(previous[m - low[n]]))
 			return Optional.empty();
@@ -232,6 +264,16 @@ final class LoftOptimized {
 		}
 		Collections.reverse(triangles);
 		return Optional.of(triangles);
+	}
+
+	private static int preference(List<Polygon> triangles, ToIntBiFunction<Vector3d, Vector3d> preference) {
+		int result = 0;
+		for (Polygon triangle : triangles) {
+			List<Vector3d> p = triangle.getPoints();
+			for (int i = 0; i < 3; i++)
+				result += preference.applyAsInt(p.get(i), p.get((i + 1) % 3));
+		}
+		return result;
 	}
 
 	private static double cost(List<Polygon> triangles) {

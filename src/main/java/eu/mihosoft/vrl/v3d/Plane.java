@@ -184,19 +184,18 @@ public class Plane implements Serializable {
 			colinearPointsException.printStackTrace();
 			throw colinearPointsException;
 		}
-		// First attempt: Newell's method
+		// Translation-relative area vectors avoid cancellation in absolute-coordinate products;
 		Vector3d normal = new Vector3d(0, 0, 0);
+		Vector3d origin = vertices.get(0).pos;
 		int n = vertices.size();
-		for (int i = 0; i < n; i++) {
+		for (int i = 1; i < n - 1; i++) {
 			Vector3d current = vertices.get(i).pos;
-			Vector3d next = vertices.get((i + 1) % n).pos;
-
-			double d = (current.y - next.y) * (current.z + next.z);
-			double e = (current.z - next.z) * (current.x + next.x);
-			double e2 = (current.x - next.x) * (current.y + next.y);
-			normal.x += d;
-			normal.y += e;
-			normal.z += e2;
+			Vector3d next = vertices.get(i + 1).pos;
+			double cx = current.x - origin.x, cy = current.y - origin.y, cz = current.z - origin.z;
+			double nx = next.x - origin.x, ny = next.y - origin.y, nz = next.z - origin.z;
+			normal.x += cy * nz - cz * ny;
+			normal.y += cz * nx - cx * nz;
+			normal.z += cx * ny - cy * nx;
 		}
 		if (isValidNormal(normal)) {
 			return normal.normalized();
