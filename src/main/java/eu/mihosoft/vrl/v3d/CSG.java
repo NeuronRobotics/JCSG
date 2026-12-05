@@ -337,10 +337,18 @@ public class CSG implements IuserAPI, Serializable {
 		return polygon;
 	}
 
+	public enum VertexIndexing {
+		CONTACT_DISTANCE, EXACT
+	}
+
 	public CSG processPolygonsToTriangles(ArrayList<Polygon> polygons) throws ColinearPointsException {
-		// Build an indexed triangle mesh.
-		// Use a tolerance-free exact key so we don't merge
-		// numerically-close-but-distinct verts.
+		return processPolygonsToTriangles(polygons, VertexIndexing.CONTACT_DISTANCE);
+	}
+
+	/** Builds an indexed mesh with explicit coordinate matching. */
+	public CSG processPolygonsToTriangles(ArrayList<Polygon> polygons, VertexIndexing indexing)
+			throws ColinearPointsException {
+		java.util.Objects.requireNonNull(indexing, "indexing");
 		Map<String, Integer> vertexIndex = new HashMap<>();
 		List<Vector3d> vertexList = new ArrayList<>();
 		List<Long> triList = new ArrayList<>();
@@ -350,9 +358,9 @@ public class CSG implements IuserAPI, Serializable {
 				List<Vertex> pverts = poly.getVertices();
 				if (pverts == null || pverts.size() != 3)
 					continue;
-				int i0 = intern(pverts.get(0), vertexIndex, vertexList);
-				int i1 = intern(pverts.get(1), vertexIndex, vertexList);
-				int i2 = intern(pverts.get(2), vertexIndex, vertexList);
+				int i0 = intern(pverts.get(0), vertexIndex, vertexList, indexing);
+				int i1 = intern(pverts.get(1), vertexIndex, vertexList, indexing);
+				int i2 = intern(pverts.get(2), vertexIndex, vertexList, indexing);
 
 				// Skip degenerate triangles (two or more identical indices).
 				if (i0 == i1 || i1 == i2 || i0 == i2)
@@ -390,20 +398,19 @@ public class CSG implements IuserAPI, Serializable {
 	}
 
 	/**
-	 * Returns the index of {@code v} in {@code vertexList}, inserting it if not
-	 * already present. The key is an exact string representation of (x, y, z) using
-	 * {@link Double#toHexString} so that only bit-identical positions are merged,
-	 * matching the BSP's behavior.
+	 * Returns the matching vertex index, inserting a coordinate copy if absent.
 	 */
-	private static int intern(Vertex v, Map<String, Integer> index, List<Vector3d> list) {
-
-		double precision = 1.0d / POINTS_CONTACT_DISTANCE;// 0.1d/Plane.getEPSILON();
-
-		long x = Math.round(v.pos.x * precision);
-		long y = Math.round(v.pos.y * precision);
-		long z = Math.round(v.pos.z * precision);
-
-		String key = x + "_" + y + "_" + z;
+	private static int intern(Vertex v, Map<String, Integer> index, List<Vector3d> list, VertexIndexing indexing) {
+		String key;
+		if (indexing == VertexIndexing.EXACT) {
+			// Signed zero denotes the same geometric position;
+			key = Double.toHexString(v.pos.x == 0 ? 0 : v.pos.x) + "_" + Double.toHexString(v.pos.y == 0 ? 0 : v.pos.y)
+					+ "_" + Double.toHexString(v.pos.z == 0 ? 0 : v.pos.z);
+		} else {
+			double precision = 1.0d / POINTS_CONTACT_DISTANCE;
+			key = Math.round(v.pos.x * precision) + "_" + Math.round(v.pos.y * precision) + "_"
+					+ Math.round(v.pos.z * precision);
+		}
 
 		return index.computeIfAbsent(key, k -> {
 			int idx = list.size();
@@ -4854,6 +4861,13 @@ public class CSG implements IuserAPI, Serializable {
 
 	public void removeParameter(CSGDatabaseInstance db, String s) {
 		db.removeParameter(this, s);
+	}
+
+	public CSG calculateAreaAndSurfaceArea() throws Throwable {
+		CSG calculateAreaAndSurfaceArea = CSG.getManifold().calculateAreaAndSurfaceArea(this);
+		volume = calculateAreaAndSurfaceArea.volume;
+		surfaceArea = calculateAreaAndSurfaceArea.surfaceArea;
+		return this;
 	}
 
 	public void setVolume(double volume) {
