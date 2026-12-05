@@ -43,6 +43,48 @@ public final class BezierLoft {
 
 	public static BezierLoft prepare(Polygon first, Polygon second, Vector3d start, Vector3d control1,
 			Vector3d control2, Vector3d end, int sectionCount, double displayThickness) throws Throwable {
+		return prepareLocal(flatten(first), flatten(second), start, control1, control2, end, sectionCount,
+				displayThickness);
+	}
+
+	/** Preserves collection-relative XY offsets and contact-plane orientation; frame translations are ignored. */
+	public static BezierLoft prepare(Polygon first, Polygon second, Vector3d start, Vector3d control1,
+			Vector3d control2, Vector3d end, int sectionCount, double displayThickness, Transform firstFrame,
+			Transform secondFrame) throws Throwable {
+		if (sectionCount < 2)
+			throw new IllegalArgumentException("At least two sections are required");
+		CubicBezierPath path = new CubicBezierPath(start, control1, control2, end);
+		Vector3d previous = path.tangent(0), x = CubicBezierPath.initialX(previous);
+		Transform initial = CubicBezierPath.frame(x, previous, new Vector3d(0, 0, 0));
+		for (int i = 1; i < sectionCount; i++) {
+			Vector3d tangent = path.tangent(path.parameter(path.length * i / (sectionCount - 1)));
+			x = CubicBezierPath.transport(x, previous, tangent);
+			previous = tangent;
+		}
+		Transform terminal = CubicBezierPath.frame(x, previous, new Vector3d(0, 0, 0));
+		return prepareLocal(inPathFrame(first, firstFrame, initial), inPathFrame(second, secondFrame, terminal), start,
+				control1, control2, end, sectionCount, displayThickness);
+	}
+
+	private static Polygon inPathFrame(Polygon polygon, Transform contact, Transform pathFrame)
+			throws ColinearPointsException {
+		LoftGeometry.validateContour(polygon);
+		Vector3d origin = new Vector3d(0, 0, 0).transformed(contact);
+		List<Vector3d> points = new ArrayList<>();
+		Transform inverse = pathFrame.inverse();
+		for (Vector3d point : polygon.getPoints()) {
+			if (Math.abs(point.z) > Plane.getEPSILON())
+				throw new IllegalArgumentException("Contact profile must be in local XY");
+			Vector3d placed = point.transformed(contact).minus(origin).transformed(inverse);
+			if (Math.abs(placed.z) > Plane.getEPSILON())
+				throw new IllegalArgumentException("Bezier endpoint tangent must be normal to its contact plane");
+			points.add(new Vector3d(placed.x, placed.y, 0));
+		}
+		return atZero(Polygon.fromPoints(points));
+	}
+
+	private static BezierLoft prepareLocal(Polygon first, Polygon second, Vector3d start, Vector3d control1,
+			Vector3d control2, Vector3d end, int sectionCount, double displayThickness) throws Throwable {
 		Objects.requireNonNull(first, "first");
 		Objects.requireNonNull(second, "second");
 		if (sectionCount < 2)
@@ -50,7 +92,7 @@ public final class BezierLoft {
 		if (!Double.isFinite(displayThickness) || displayThickness <= Plane.getEPSILON())
 			throw new IllegalArgumentException("Display thickness must exceed model resolution");
 		CubicBezierPath path = new CubicBezierPath(start, control1, control2, end);
-		Polygon a = flatten(first), b = flatten(second);
+		Polygon a = first, b = second;
 		CSG straight = Loft.polygons(a, b.transformed(new Transform().translateZ(path.length)), Loft.Mode.SMOOTH_RULED,
 				new Loft.SearchOptions(16, 65536, 32, sectionCount - 1, 1));
 		List<Polygon> local = new ArrayList<>(), world = new ArrayList<>();
