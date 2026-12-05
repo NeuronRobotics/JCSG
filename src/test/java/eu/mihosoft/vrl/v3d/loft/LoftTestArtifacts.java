@@ -85,7 +85,7 @@ public final class LoftTestArtifacts {
 	}
 
 	public static CSG loft(String label, Polygon first, Polygon second) throws Throwable {
-		return loft(label, first, second, Loft.Mode.NEAREST_BOUNDARY, Loft.SearchOptions.DEFAULT);
+		return generate(label, () -> Loft.polygons(first, second));
 	}
 
 	static CSG loft(String label, Polygon first, Polygon second, Loft.Mode mode) throws Throwable {
@@ -94,11 +94,19 @@ public final class LoftTestArtifacts {
 
 	static CSG loft(String label, Polygon first, Polygon second, Loft.Mode mode, Loft.SearchOptions options)
 			throws Throwable {
+		return generate(label, () -> Loft.polygons(first, second, mode, options));
+	}
+
+	private interface LoftOperation {
+		CSG run() throws Throwable;
+	}
+
+	private static CSG generate(String label, LoftOperation operation) throws Throwable {
 		Path output = output(label);
 		clear(output);
 		CSG solid;
 		try {
-			solid = Loft.polygons(first, second, mode, options);
+			solid = operation.run();
 		} catch (IllegalArgumentException rejection) {
 			System.out.println("Rejected loft " + label + ": " + rejection.getMessage());
 			throw rejection;
@@ -109,13 +117,15 @@ public final class LoftTestArtifacts {
 
 	/** Clear only this explicitly named test case's generated meshes before reading its sources. */
 	public static void beginCase(String label) {
-		safeLabel(label);
-		Path directory = ROOT.resolve("results").resolve(label);
+		String[] parts = caseParts(label, 2);
+		Path directory = ROOT.resolve("results").resolve(parts[0]);
 		try {
 			if (Files.exists(directory)) {
-				try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*.3mf")) {
+				try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(directory,
+						parts[1] + "--*.3mf")) {
 					for (Path file : files)
-						Files.delete(file);
+						if (Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+							Files.delete(file);
 				}
 			}
 		} catch (Exception failure) {
@@ -124,8 +134,17 @@ public final class LoftTestArtifacts {
 	}
 
 	static Path output(String label) {
+		String[] parts = caseParts(label, 3);
+		return ROOT.resolve("results").resolve(parts[0]).resolve(parts[1] + "--" + parts[2] + ".3mf");
+	}
+
+	private static String[] caseParts(String label, int count) {
 		safeLabel(label);
-		return ROOT.resolve("results").resolve(label + ".3mf");
+		String[] parts = label.split("/");
+		if (parts.length != count || !parts[0].matches("[A-Za-z_][A-Za-z0-9_]*")
+				|| !parts[1].matches("[A-Za-z_][A-Za-z0-9_]*"))
+			throw new AssertionError("Expected suite/test label and an optional single variant: " + label);
+		return parts;
 	}
 
 	private static void safeLabel(String label) {

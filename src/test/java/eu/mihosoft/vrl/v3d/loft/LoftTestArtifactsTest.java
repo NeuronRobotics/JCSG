@@ -16,6 +16,68 @@ import com.neuronrobotics.manifold3d.CSGManifold3d;
 
 public class LoftTestArtifactsTest {
 	@Test
+	public void suiteOutputsShareOneDirectoryAndKeepTestNames() {
+		Path first = LoftTestArtifacts.output("LoftTestArtifactsTest/firstCase/variant=1");
+		Path second = LoftTestArtifacts.output("LoftTestArtifactsTest/secondCase/variant=1");
+		Path third = LoftTestArtifacts.output("LoftTestArtifactsTest/firstCase/variant=2");
+		assertEquals(first.getParent(), second.getParent());
+		assertEquals(first.getParent(), third.getParent());
+		assertEquals(LoftTestArtifacts.ROOT.resolve("results/LoftTestArtifactsTest"), first.getParent());
+		assertEquals("firstCase--variant=1.3mf", first.getFileName().toString());
+		assertFalse(first.equals(second));
+		assertFalse(first.equals(third));
+		for (String label : new String[]{"suite", "suite/test/nested/variant", "suite/test--variant/other",
+				"suite/../variant", "/suite/test/variant"}) {
+			boolean rejected = false;
+			try {
+				LoftTestArtifacts.output(label);
+			} catch (AssertionError expected) {
+				rejected = true;
+			}
+			assertTrue("Ambiguous or unsafe labels must fail", rejected);
+		}
+	}
+
+	@Test
+	public void beginningOneCasePreservesOtherCasesAndNotes() throws Exception {
+		String label = "LoftTestArtifactsTest/flatLayoutCleanup";
+		Path stale = LoftTestArtifacts.output(label + "/stale");
+		Path sibling = LoftTestArtifacts.output(label + "Sibling/keep");
+		Path note = stale.resolveSibling("flatLayoutCleanup--notes.txt");
+		Path directory = stale.resolveSibling("flatLayoutCleanup--directory.3mf");
+		Files.createDirectories(stale.getParent());
+		Files.write(stale, new byte[]{1});
+		Files.write(sibling, new byte[]{2});
+		Files.write(note, new byte[]{3});
+		Files.createDirectory(directory);
+		try {
+			LoftTestArtifacts.beginCase(label);
+			assertFalse(Files.exists(stale));
+			assertTrue(Files.exists(sibling));
+			assertTrue(Files.exists(note));
+			assertTrue(Files.isDirectory(directory));
+		} finally {
+			Files.deleteIfExists(stale);
+			Files.deleteIfExists(sibling);
+			Files.deleteIfExists(note);
+			Files.deleteIfExists(directory);
+		}
+	}
+
+	@Test
+	public void defaultWrapperFollowsThePublicLoftMode() throws Throwable {
+		String label = "LoftTestArtifactsTest/defaultWrapperFollowsThePublicLoftMode";
+		LoftTestArtifacts.beginCase(label);
+		Polygon first = LoftTestArtifacts.profile("square4");
+		Polygon second = first.transformed(new Transform().translateZ(3));
+		CSG expected = Loft.polygons(first, second);
+		CSG actual = LoftTestArtifacts.loft(label + "/default", first, second);
+		assertTrue("Inspection output must use the public API's default mode",
+				Arrays.equals(expected.getVertices(), actual.getVertices()));
+		assertTrue(Arrays.equals(expected.getTriangles(), actual.getTriangles()));
+	}
+
+	@Test
 	public void exactCoordinatesAndCollinearSamplingArePreserved() throws Exception {
 		Polygon dense = LoftTestArtifacts.profile("dense-edge104");
 		assertEquals(104, dense.getPoints().size());

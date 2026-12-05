@@ -78,7 +78,8 @@ public class LoftNearestBoundaryTest {
 				assertBoundary(a, refined.first);
 				assertBoundary(b, refined.second);
 				assertNearestCandidates(a, b, refined);
-				validate(LoftTestArtifacts.loft(label + "/orientation=" + orientation + "-shift=" + shift, a, b));
+				validate(LoftTestArtifacts.loft(label + "/orientation=" + orientation + "-shift=" + shift, a, b,
+						Loft.Mode.NEAREST_BOUNDARY));
 			}
 	}
 
@@ -96,7 +97,7 @@ public class LoftNearestBoundaryTest {
 			assertBoundary(a, refined.first);
 			assertBoundary(b, refined.second);
 			assertNearestCandidates(a, b, refined);
-			CSG mesh = LoftTestArtifacts.loft(label + "/scale=" + scale, a, b);
+			CSG mesh = LoftTestArtifacts.loft(label + "/scale=" + scale, a, b, Loft.Mode.NEAREST_BOUNDARY);
 			validate(mesh);
 			assertEquals(48 * scale * scale * scale, mesh.getVolume(), 1e-6 * scale * scale * scale);
 		}
@@ -131,7 +132,7 @@ public class LoftNearestBoundaryTest {
 							.anyMatch(q -> point.minus(q).magnitude() <= Plane.getEPSILON()));
 				assertNearestCandidates(a, b, actual);
 			}
-			validate(LoftTestArtifacts.loft(label + "/orientation=" + orientation, a, b));
+			validate(LoftTestArtifacts.loft(label + "/orientation=" + orientation, a, b, Loft.Mode.NEAREST_BOUNDARY));
 		}
 	}
 
@@ -146,7 +147,7 @@ public class LoftNearestBoundaryTest {
 			assertBoundary(a, refined.first);
 			assertBoundary(b, refined.second);
 			assertNearestCandidates(a, b, refined);
-			validate(LoftTestArtifacts.loft(label + "/tilt=" + tilt, a, b));
+			validate(LoftTestArtifacts.loft(label + "/tilt=" + tilt, a, b, Loft.Mode.NEAREST_BOUNDARY));
 		}
 	}
 
@@ -163,7 +164,7 @@ public class LoftNearestBoundaryTest {
 		assertBoundary(a, refined.first);
 		assertBoundary(b, refined.second);
 		assertNearestCandidates(a, b, refined);
-		validate(LoftTestArtifacts.loft(label + "/nearest-boundary", a, b));
+		validate(LoftTestArtifacts.loft(label + "/nearest-boundary", a, b, Loft.Mode.NEAREST_BOUNDARY));
 	}
 
 	@Test

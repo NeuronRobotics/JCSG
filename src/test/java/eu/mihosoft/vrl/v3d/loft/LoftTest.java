@@ -175,9 +175,9 @@ public class LoftTest {
 		Collections.rotate(anchors, -3);
 		Polygon bottom = Polygon.fromPoints(anchors);
 		rejectFast("LoftTest/concaveAnchorRejectedByFastModeSucceedsWithOptimizedSearch/fast", bottom, oval(20));
-		assertTrue(LoftTestArtifacts
-				.loft("LoftTest/concaveAnchorRejectedByFastModeSucceedsWithOptimizedSearch/optimized", bottom, oval(20))
-				.getVolume() > 0);
+		assertTrue(
+				LoftTestArtifacts.loft("LoftTest/concaveAnchorRejectedByFastModeSucceedsWithOptimizedSearch/optimized",
+						bottom, oval(20), Loft.Mode.OPTIMIZED).getVolume() > 0);
 	}
 
 	@Test
