@@ -1,0 +1,159 @@
+package eu.mihosoft.vrl.v3d;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+import com.neuronrobotics.manifold3d.CSGManifold3d;
+
+/** Exact test-only SVG point lists; no simplification, transforms, paths, or source writes. */
+final class LoftTestArtifacts {
+	static final Path ROOT = Paths.get("loft-test-cases");
+	private LoftTestArtifacts() {
+	}
+
+	static Polygon profile(String name) throws ColinearPointsException {
+		safeLabel(name);
+		return profile(ROOT.resolve("profiles").resolve(name + ".svg"));
+	}
+
+	/** Fresh-read constrained SVG; (x,-y) maps to model (x,y,0), in millimeters. */
+	static Polygon profile(Path source) throws ColinearPointsException {
+		try {
+			DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+			factory.setNamespaceAware(true);
+			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+			Element root = factory.newDocumentBuilder().parse(source.toFile()).getDocumentElement();
+			if (!"svg".equals(root.getLocalName()) || !"http://www.w3.org/2000/svg".equals(root.getNamespaceURI()))
+				throw new IllegalArgumentException("Expected SVG root");
+			NodeList elements = root.getElementsByTagName("*");
+			Element polygon = null;
+			checkAttributes(root, "xmlns width height viewBox");
+			for (int i = 0; i < elements.getLength(); i++) {
+				Element element = (Element) elements.item(i);
+				String tag = element.getLocalName();
+				if (element.getParentNode() != root)
+					throw new IllegalArgumentException("Only root children supported");
+				if ("polygon".equals(tag) && polygon == null) {
+					checkAttributes(element, "id points fill stroke");
+					if (!"profile".equals(element.getAttribute("id")))
+						throw new IllegalArgumentException("Expected id=profile");
+					polygon = element;
+				} else if ("title".equals(tag) || "desc".equals(tag)) {
+					checkAttributes(element, "");
+				} else
+					throw new IllegalArgumentException("Unsupported SVG content: " + tag);
+			}
+			if (polygon == null)
+				throw new IllegalArgumentException("Missing profile polygon");
+			String text = polygon.getAttribute("points").trim();
+			String number = "[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?";
+			String[] values = text.split("\\s*,\\s*|\\s+", -1);
+			for (String value : values)
+				if (!value.matches(number))
+					throw new IllegalArgumentException("Unsupported coordinate: " + value);
+			if (values.length < 6 || values.length % 2 != 0)
+				throw new IllegalArgumentException("Expected coordinate pairs");
+			List<Vector3d> points = new ArrayList<>();
+			for (int i = 0; i < values.length; i += 2) {
+				double x = Double.parseDouble(values[i]), y = -Double.parseDouble(values[i + 1]);
+				if (!Double.isFinite(x) || !Double.isFinite(y))
+					throw new IllegalArgumentException("Nonfinite coordinate");
+				points.add(new Vector3d(x, y, 0));
+			}
+			return Polygon.fromPoints(points);
+		} catch (Exception failure) {
+			throw new AssertionError("Cannot load exact SVG fixture: " + source, failure);
+		}
+	}
+
+	private static void checkAttributes(Element element, String allowed) {
+		for (int i = 0; i < element.getAttributes().getLength(); i++) {
+			String name = element.getAttributes().item(i).getNodeName();
+			if (!(" " + allowed + " ").contains(" " + name + " "))
+				throw new IllegalArgumentException("Unsupported SVG attribute: " + name);
+		}
+	}
+
+	static CSG loft(String label, Polygon first, Polygon second) throws Throwable {
+		return loft(label, first, second, Loft.Mode.OPTIMIZED, Loft.SearchOptions.DEFAULT);
+	}
+
+	static CSG loft(String label, Polygon first, Polygon second, Loft.Mode mode) throws Throwable {
+		return loft(label, first, second, mode, Loft.SearchOptions.DEFAULT);
+	}
+
+	static CSG loft(String label, Polygon first, Polygon second, Loft.Mode mode, Loft.SearchOptions options)
+			throws Throwable {
+		Path output = output(label);
+		clear(output);
+		CSG solid;
+		try {
+			solid = Loft.polygons(first, second, mode, options);
+		} catch (IllegalArgumentException rejection) {
+			System.out.println("Rejected loft " + label + ": " + rejection.getMessage());
+			throw rejection;
+		}
+		export(label, solid);
+		return solid;
+	}
+
+	/** Clear only this explicitly named test case's generated meshes before reading its sources. */
+	static void beginCase(String label) {
+		safeLabel(label);
+		Path directory = ROOT.resolve("results").resolve(label);
+		try {
+			if (Files.exists(directory)) {
+				try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*.3mf")) {
+					for (Path file : files)
+						Files.delete(file);
+				}
+			}
+		} catch (Exception failure) {
+			throw new AssertionError("Cannot prepare case " + label, failure);
+		}
+	}
+
+	static Path output(String label) {
+		safeLabel(label);
+		return ROOT.resolve("results").resolve(label + ".3mf");
+	}
+
+	private static void safeLabel(String label) {
+		if (!label.matches("[A-Za-z0-9_.=-]+(/[A-Za-z0-9_.=-]+)*") || label.contains(".."))
+			throw new AssertionError("Unsafe case label: " + label);
+	}
+
+	private static void clear(Path output) {
+		try {
+			Files.createDirectories(output.getParent());
+			Files.deleteIfExists(output);
+		} catch (Exception failure) {
+			throw new AssertionError("Cannot prepare " + output, failure);
+		}
+	}
+
+	static void export(String label, CSG solid) {
+		Path output = output(label);
+		clear(output);
+		try {
+			CSGManifold3d exporter = new CSGManifold3d();
+			try {
+				exporter.to3MF(solid, output);
+			} finally {
+				exporter.close();
+			}
+		} catch (Throwable failure) {
+			try {
+				Files.deleteIfExists(output);
+			} catch (Exception cleanup) {
+				failure.addSuppressed(cleanup);
+			}
+			throw new AssertionError("Cannot export " + output, failure);
+		}
+	}
+}

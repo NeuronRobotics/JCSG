@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="8.25mm" height="7.75mm" viewBox="-0.875 -7.375 8.25 7.75">
+<title>u-top</title>
+<desc>Ground truth; SVG (x,-y) maps to model (x,y,0); one unit is one millimeter.</desc>
+<polygon id="profile" fill="#80b8df" stroke="none" points="-0.5,0 7,0 7,-4.5 6.5,-5 5,-5 5,-1.5 1.5,-1.5 1.5,-7 0,-7 -0.5,-6.5"/>
+</svg>

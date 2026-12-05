@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="5.5mm" height="5.5mm" viewBox="-0.25 -4.25 5.5 5.5">
+<title>self-crossing</title>
+<desc>Ground truth; SVG (x,-y) maps to model (x,y,0); one unit is one millimeter.</desc>
+<polygon id="profile" fill="#80b8df" stroke="none" points="0,0 4,-4 0,-4 4,0 5,1"/>
+</svg>

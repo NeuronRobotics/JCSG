@@ -117,6 +117,9 @@ tasks.withType(JavaExec).configureEach {
 }
 
 test {
+	inputs.files(fileTree(dir: 'loft-test-cases/profiles', include: '**/*.svg'))
+		.withPropertyName('loftProfiles').withPathSensitivity(PathSensitivity.RELATIVE)
+	outputs.dir('loft-test-cases/results')
 	dependsOn 'spotlessApply'
 	testLogging {
 		events "passed", "skipped", "failed", "standardOut", "standardError"

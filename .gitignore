@@ -47,3 +47,5 @@ html
 /vows.svg.png
 /flame.svg.png
 /Manifold-SVGExportTest.svg
+
+/loft-test-cases/**/*.3mf

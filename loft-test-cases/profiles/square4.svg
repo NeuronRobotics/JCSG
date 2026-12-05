@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="4.4mm" height="4.4mm" viewBox="-0.2 -4.2 4.4 4.4">
+<title>square4</title>
+<desc>Ground truth; SVG (x,-y) maps to model (x,y,0); one unit is one millimeter.</desc>
+<polygon id="profile" fill="#80b8df" stroke="none" points="0,0 4,0 4,-4 0,-4"/>
+</svg>

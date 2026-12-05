@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1.1mm" height="1.1mm" viewBox="-0.05 -1.05 1.1 1.1">
+<title>triangle-subdivided4</title>
+<desc>Ground truth; SVG (x,-y) maps to model (x,y,0); one unit is one millimeter.</desc>
+<polygon id="profile" fill="#80b8df" stroke="none" points="1,0 0,-1 0,-0.5 0,0"/>
+</svg>

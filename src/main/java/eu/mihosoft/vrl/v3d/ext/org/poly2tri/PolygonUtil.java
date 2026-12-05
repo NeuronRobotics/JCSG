@@ -35,7 +35,6 @@ package eu.mihosoft.vrl.v3d.ext.org.poly2tri;
 
 import eu.mihosoft.vrl.v3d.CSG;
 import eu.mihosoft.vrl.v3d.ColinearPointsException;
-import eu.mihosoft.vrl.v3d.Debug3dProvider;
 import eu.mihosoft.vrl.v3d.Edge;
 import eu.mihosoft.vrl.v3d.Extrude;
 import eu.mihosoft.vrl.v3d.IPolygonRepairTool;
@@ -616,8 +615,7 @@ public class PolygonUtil {
 		// }
 		// }
 		try {
-			makeTriangles(concave, cw, result, zplane, normalOfPlane, debug, orientationInv, reorient,
-					incoming.getColor());
+			makeTriangles(concave, incoming, result, incoming.getColor());
 		} catch (java.lang.IllegalStateException ex) {
 
 			Polygon repaired = repairOverlappingEdges(concave);
@@ -626,7 +624,7 @@ public class PolygonUtil {
 				result.add(repaired);
 			} else {
 				try {
-					makeTriangles(repaired, cw, result, zplane, normalOfPlane, debug, orientationInv, reorient,
+					makeTriangles(repaired, reorient ? repaired.transformed(orientationInv) : repaired, result,
 							incoming.getColor());
 				} catch (Exception e) {
 					makeTrianglesInternal(repaired, cw, result, zplane, normalOfPlane, debug, orientationInv, reorient,
@@ -801,85 +799,44 @@ public class PolygonUtil {
 
 	}
 
-	private static void makeTriangles(Polygon concave, boolean cw, List<Polygon> result, double zplane, Vector3d normal,
-			boolean debug, Transform orentationInv, boolean reorent, Color color) {
-
-		Polygon toTri = concave;
-
-		Coordinate[] coordinates = new Coordinate[toTri.getVertices().size() + 1];
-		for (int i = 0; i < toTri.getVertices().size(); i++) {
-			Vector3d v = toTri.getVertices().get(i).pos;
-			coordinates[i] = new Coordinate(v.x * triangleScale, v.y * triangleScale, v.z * triangleScale);
+	private static void makeTriangles(Polygon projected, Polygon original, List<Polygon> result, Color color)
+			throws ColinearPointsException {
+		List<Vertex> source = original.getVertices();
+		if (projected.getVertices().size() != source.size())
+			throw new IllegalArgumentException("Projected boundary must preserve the original vertex sequence");
+		Coordinate[] coordinates = new Coordinate[source.size() + 1];
+		HashMap<Coordinate, Vertex> boundary = new HashMap<>();
+		for (int i = 0; i < source.size(); i++) {
+			Vector3d point = projected.getVertices().get(i).pos;
+			Coordinate coordinate = new Coordinate(point.x * triangleScale, point.y * triangleScale);
+			coordinates[i] = coordinate;
+			boundary.putIfAbsent(coordinate, source.get(i));
 		}
-		Vector3d v = toTri.getVertices().get(0).pos;
-		coordinates[toTri.getVertices().size()] = new Coordinate(v.x * triangleScale, v.y * triangleScale,
-				v.z * triangleScale);
-		// use the default factory, which gives full double-precision
-		Geometry geom = new GeometryFactory().createPolygon(coordinates);
-		Geometry triangles = ConstrainedDelaunayTriangulator.triangulate(geom);
-		ArrayList<Vertex> triPoints = new ArrayList<>();
-		Plane p1 = concave.getPlane().clone();
+		coordinates[source.size()] = coordinates[0].copy();
+		Geometry contour = new GeometryFactory().createPolygon(coordinates);
+		Geometry triangles = ConstrainedDelaunayTriangulator.triangulate(contour);
+		List<Polygon> completed = new ArrayList<>();
 		for (int i = 0; i < triangles.getNumGeometries(); i++) {
-			Geometry tri = triangles.getGeometryN(i);
-			Coordinate[] coords = tri.getCoordinates();
-			int counter = 0;
-			if (coords.length != 4)
-				throw new RuntimeException("Failed to triangulate");
+			Coordinate[] triangle = triangles.getGeometryN(i).getCoordinates();
+			if (triangle.length != 4)
+				throw new IllegalStateException("Triangulation produced a non-triangle face");
+			List<Vertex> vertices = new ArrayList<>(3);
 			for (int j = 0; j < 3; j++) {
-				Coordinate tp = coords[j];
-				Vector3d pos = new Vector3d(tp.getX() / triangleScale, tp.getY() / triangleScale, zplane);
-				Vertex e = null;// new Vertex(pos);
-				for (int x = 0; x < toTri.getVertices().size(); x++) {
-					Vector3d test = toTri.getVertices().get(x).pos;
-					double diffX = Math.abs(test.x - pos.x);
-					double diffY = Math.abs(test.y - pos.y);
-					if (diffY < Plane.getEPSILON() && diffX < Plane.getEPSILON()) {
-						e = toTri.getVertices().get(x).clone();
-						break;
-					}
-				}
-				if (e == null) {
-					throw new RuntimeException("Failed to find point! " + pos + " missing from " + toTri);
-				}
-				if (!triPoints.contains(e))
-					triPoints.add(e);
-
-				if (counter == 2) {
-
-					try {
-						if (!Extrude.isCCW(triPoints)) {
-							Collections.reverse(triPoints);
-						}
-						Polygon poly;
-						poly = new Polygon(triPoints, concave.getStorage(), true, p1);
-						// poly = Extrude.toCCW(poly);
-						// poly.getPlane().setNormal(concave.getPlane().getNormal());
-
-						if (debug) {
-							// Debug3dProvider.clearScreen();
-							// Debug3dProvider.addObject(concave);
-							Debug3dProvider.addObject(poly);
-						}
-
-						if (reorent) {
-							poly = poly.transform(orentationInv);
-
-							// poly = checkForValidPolyOrentation(normal, poly);
-						}
-						// poly.plane.setNormal(normalOfPlane);
-						poly.setColor(color);
-						result.add(poly);
-					} catch (ColinearPointsException ex) {
-						System.out.println(ex.getMessage() + " Pruned new triangle as colinear " + triPoints);
-					}
-
-					counter = 0;
-					triPoints = new ArrayList<>();
-				} else {
-					counter++;
-				}
+				Vertex vertex = boundary.get(triangle[j]);
+				if (vertex == null)
+					throw new IllegalStateException("Triangulation introduced a vertex outside the boundary");
+				// Preserve original coordinates instead of undoing the projection numerically;
+				vertices.add(vertex.clone());
 			}
+			Vector3d edgeA = vertices.get(1).pos.minus(vertices.get(0).pos);
+			Vector3d edgeB = vertices.get(2).pos.minus(vertices.get(0).pos);
+			if (edgeA.cross(edgeB).dot(original.getPlane().getNormal()) < 0)
+				Collections.reverse(vertices);
+			Polygon polygon = new Polygon(vertices, original.getStorage());
+			polygon.setColor(color);
+			completed.add(polygon);
 		}
+		result.addAll(completed);
 	}
 
 	public static IPolygonRepairTool getRepair() {
