@@ -161,7 +161,7 @@ public final class Loft {
 		}
 	}
 
-	private static CSG measured(CSGManifold3d manifold, CSG mesh) throws Throwable {
+	static CSG measured(CSGManifold3d manifold, CSG mesh) throws Throwable {
 		CSG result = manifold.calculateAreaAndSurfaceArea(mesh);
 		if (!Double.isFinite(result.getVolume()) || result.getVolume() <= 0 || !Double.isFinite(result.getSurfaceArea())
 				|| result.getSurfaceArea() <= 0)

@@ -33,6 +33,24 @@ The U-shape test loads both profiles at Z=0, then moves the top profile to Z=6.
 Its generated solid is under
 `results/LoftTest/dissimilarUShapesWithUnequalVertexCountsFormWatertightLoft--1.3mf`.
 
+### L-to-oval Bezier loft
+
+`BezierLoftTest.lShapeToOvalAlongSpatialBezier` loads `l6.svg` and `oval20.svg` and
+uses 12 arc-length-spaced sections along this cubic path:
+
+```text
+start (0,0,0), control1 (0,0,30), control2 (30,10,60), end (40,20,90)
+```
+
+All models are together in `results/BezierLoftTest/`:
+
+- `lShapeToOvalAlongSpatialBezier--straight-template.3mf`
+- `lShapeToOvalAlongSpatialBezier--curved-loft.3mf`
+- `lShapeToOvalAlongSpatialBezier--section-00.3mf` through `section-11.3mf`
+
+The section files are thin monotone extrusions already positioned on the curve.
+See [Bezier loft usage and editor persistence](../../docs/bezier-lofts.md).
+
 ### Compare correspondence modes
 
 The public API is `eu.mihosoft.vrl.v3d.loft.Loft`. Its default
@@ -125,6 +143,13 @@ To inspect just the dissimilar U-shaped profiles:
 ```sh
 ./gradlew :BowlerStudio:libraries:bowler-script-kernel:JCSG:test \
   --tests '*LoftTest.dissimilarUShapesWithUnequalVertexCountsFormWatertightLoft'
+```
+
+To regenerate the L-to-oval Bezier example:
+
+```sh
+./gradlew :BowlerStudio:libraries:bowler-script-kernel:JCSG:test \
+  --tests '*BezierLoftTest.lShapeToOvalAlongSpatialBezier'
 ```
 
 SVG fixtures are registered as Gradle test inputs, so editing them invalidates an

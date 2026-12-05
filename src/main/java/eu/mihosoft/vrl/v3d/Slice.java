@@ -20,6 +20,14 @@ import javafx.scene.transform.Scale;
 import javafx.scene.image.PixelReader;
 
 public class Slice {
+	/** Exact native slice at world Z; propagates failures without fallback or engine changes. */
+	public static List<Polygon> atHeight(CSG incoming, double height,
+			com.neuronrobotics.manifold3d.CSGManifold3d backend) throws Throwable {
+		if (!Double.isFinite(height))
+			throw new IllegalArgumentException("Slice height must be finite");
+		return java.util.Objects.requireNonNull(backend, "backend").slice(incoming, height);
+	}
+
 	private static int maxRes = 3000;
 	public static class DefaultSliceImp implements ISlice {
 		double sizeinPixelSpace = 1500;

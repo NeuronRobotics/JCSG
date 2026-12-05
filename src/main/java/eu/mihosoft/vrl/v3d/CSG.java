@@ -4354,6 +4354,8 @@ public class CSG implements IuserAPI, Serializable {
 
 	public void setVertices(double[] vertices) {
 		this.vertices = vertices;
+		bounds = null;
+		planes = null;
 	}
 
 	public void setTriangles(long[] triangles) {

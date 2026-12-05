@@ -22,6 +22,30 @@ import eu.mihosoft.vrl.v3d.CSG.OptType;
  * native round-trip there stalls input.
  */
 public class CSGBoundsTest {
+	@Test
+	public void replacingVerticesInvalidatesBoundsAndFacePlanes() {
+		CSG solid = new Cube(2, 4, 6).toCSG();
+		solid.getBounds();
+		solid.getPlaneByIndex(0);
+		double[] vertices = solid.getVertices().clone();
+		for (int i = 0; i < vertices.length; i += 3) {
+			double x = vertices[i], y = vertices[i + 1], z = vertices[i + 2];
+			vertices[i] = z + 10;
+			vertices[i + 1] = x - 3;
+			vertices[i + 2] = y + 5;
+		}
+		solid.setVertices(vertices);
+		assertEquals(6, solid.getTotalX(), 1e-12);
+		assertEquals(7, solid.getMinX(), 1e-12);
+		for (int i = 0; i < solid.getTriCount(); i++) {
+			Plane plane = solid.getPlaneByIndex(i);
+			for (int j = 0; j < 3; j++) {
+				int vertex = (int) solid.getTriangles()[i * 3 + j];
+				Vector3d point = new Vector3d(vertices[vertex * 3], vertices[vertex * 3 + 1], vertices[vertex * 3 + 2]);
+				assertEquals(0, plane.getNormal().dot(point) - plane.getDist(), 1e-12);
+			}
+		}
+	}
 
 	private OptType original;
 
