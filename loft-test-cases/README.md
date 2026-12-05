@@ -4,8 +4,9 @@
 
 - **`profiles/*.svg`** contains the source polygon geometry. These files belong in
   git and are read by the tests. Test runs never regenerate them.
-- **`results/**/*.3mf`** contains generated loft solids, organized by test and
-  parameter combination. These files are gitignored.
+- **`results/<suite>/*.3mf`** contains generated loft solids. Each test suite has
+  one folder; filenames include the test name and parameter combination. These
+  files are gitignored.
 
 Open a profile SVG in a browser or SVG editor to inspect its outline. Edit its
 polygon points, save, then rerun the relevant test. The test loads the saved SVG,
@@ -30,7 +31,7 @@ exported.
 
 The U-shape test loads both profiles at Z=0, then moves the top profile to Z=6.
 Its generated solid is under
-`results/LoftTest/dissimilarUShapesWithUnequalVertexCountsFormWatertightLoft/`.
+`results/LoftTest/dissimilarUShapesWithUnequalVertexCountsFormWatertightLoft--1.3mf`.
 
 ### Compare correspondence modes
 
@@ -43,30 +44,52 @@ before shorter connections, without moving the source outlines.
 `OPTIMIZED` retains original-vertex-only correspondence; `FAST` retains index/greedy
 matching.
 
-Compare these generated pairs:
+Select all `.3mf` files directly inside a suite folder to load them together.
+For example:
 
-- `results/LoftSmoothRuledTest/concaveComparisons/`:
-  `oval20-smooth-ruled.3mf` versus `oval20-previous-nearest-boundary.3mf`,
-  and the equivalent `oval1024-*` and `u-top-*` pairs.
-- `results/LoftNearestBoundaryTest/nearestEdgeInteriorsAreActualConnectors/`:
-  `nearest-boundary.3mf` and `vertex-only.3mf` for the square/diamond case.
-- `results/LoftNearestBoundaryTest/concaveComparisonsAndLargeBoundaryQueries/`:
-  `u-nearest-boundary.3mf` and `u-vertex-only.3mf`, plus the corresponding
-  `l-oval-*` and `large-*` pairs.
+```text
+results/LoftContourRefinementTest/
+  comparisons--oval20-H16-C1.3mf
+  comparisons--oval20-H32-C128.3mf
+  comparisons--oval20-H64-C128.3mf
+  comparisons--oval1024-H16-C1.3mf
+  comparisons--oval1024-H32-C128.3mf
+  comparisons--oval1024-H64-C128.3mf
+  comparisons--u-top-H16-C1.3mf
+  comparisons--u-top-H32-C128.3mf
+  comparisons--u-top-H64-C128.3mf
+```
 
-Connections remain straight. The ruled side patches are approximated with 16
-height bands by default; the original hard corners and some residual faceting
-remain. To request finer tessellation:
+`H` is height resolution and `C` is uniform contour-parameter resolution.
+`H16-C1` reproduces the previous source-knot-only tessellation; `H32-C128` is the
+new default; `H64-C128` is a finer comparison. Additional comparisons are in:
+
+- `results/LoftSmoothRuledTest/`, with `concaveComparisons--` filenames comparing
+  `smooth-ruled` and `previous-nearest-boundary` for each profile.
+- `results/LoftNearestBoundaryTest/`, with `nearestEdgeInteriorsAreActualConnectors--`
+  filenames for the square/diamond case and `concaveComparisonsAndLargeBoundaryQueries--`
+  filenames for U, L/oval and large-profile cases.
+
+Connections remain straight. The default uses 32 height bands and merges 128
+uniform contour parameters with the original paired corners. This adds at most
+127 contour points per ring, rather than subdividing every interval of an
+already dense profile. All original corners and outlines remain intact.
+
+To request the finer comparison:
 
 ```java
-Loft.SearchOptions options = new Loft.SearchOptions(16, 65536, 32, 32);
+Loft.SearchOptions options = new Loft.SearchOptions(16, 65536, 32, 64, 128);
 CSG solid = Loft.polygons(first, second, Loft.Mode.SMOOTH_RULED, options);
 ```
 
-The last argument sets the height-band count. Increasing it refines the surface
-approximation, rather than bending the connections or changing the SVG outlines.
-The search still rejects crossing candidates; it does not promise tangent
-continuity or that every individually nearest connection can be retained.
+The last two arguments set height and contour resolution. Set contour resolution
+to `1` to retain only the original paired knots. Extra uniform samples below the
+model tolerance on either profile are skipped. Phase ranking is independent of
+this refinement, so adding resolution does not change the correspondence score.
+
+Finer meshes improve the approximation, rather than bending the connections or
+changing the SVG outlines. The search still rejects crossing candidates; it does
+not promise tangent continuity or remove genuine hard-corner creases.
 
 ## Fixture format
 
@@ -106,7 +129,8 @@ To inspect just the dissimilar U-shaped profiles:
 
 SVG fixtures are registered as Gradle test inputs, so editing them invalidates an
 up-to-date test run. Generated results are test outputs, so deleting them also
-causes regeneration. A filtered run updates only the cases it executes; run the
+causes regeneration. A filtered run updates only the cases it executes; it clears only the matching
+`testName--*.3mf` files and leaves other tests in the suite folder alone. Run the
 full command to refresh all results after editing a shared profile.
 
 Only successful loft construction produces a 3MF. Contact, invalid-contour and

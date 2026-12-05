@@ -33,7 +33,7 @@ public final class Loft {
 
 	/** Explicit search budgets; no budget guarantees a complete search. */
 	public static final class SearchOptions {
-		/** Sixteen seams, 65,536 full-grid states, 32-cell half bands, and sixteen surface segments. */
+		/** Sixteen seams, 65,536 full-grid states, 32-cell half bands, 32 height segments, and 128 contour segments. */
 		public static final SearchOptions DEFAULT = new SearchOptions(16, 65536, 32);
 		/** Maximum seams (uniform phases for SMOOTH_RULED) sampled across canonicalized contour orders. */
 		public final int maxSeams;
@@ -43,11 +43,19 @@ public final class Loft {
 		public final int bandWidth;
 		/** Height subdivisions of each bilinear ruled patch; ignored by other modes. */
 		public final int surfaceSegments;
+		/** Uniform common-parameter sampling; adds at most count-1 knots per ring, 1 retains source knots only. */
+		public final int contourSegments;
 		public SearchOptions(int maxSeams, int fullGridCells, int bandWidth) {
-			this(maxSeams, fullGridCells, bandWidth, 16);
+			this(maxSeams, fullGridCells, bandWidth, 32, 128);
 		}
 
 		public SearchOptions(int maxSeams, int fullGridCells, int bandWidth, int surfaceSegments) {
+			this(maxSeams, fullGridCells, bandWidth, surfaceSegments, 128);
+		}
+
+		public SearchOptions(int maxSeams, int fullGridCells, int bandWidth, int surfaceSegments, int contourSegments) {
+			if (contourSegments < 1)
+				throw new IllegalArgumentException("Contour segments must be positive");
 			if (surfaceSegments < 1)
 				throw new IllegalArgumentException("Surface segments must be positive");
 			if (maxSeams < 1 || fullGridCells < 1 || bandWidth < 1 || bandWidth > (Integer.MAX_VALUE - 1) / 2)
@@ -56,6 +64,7 @@ public final class Loft {
 			this.fullGridCells = fullGridCells;
 			this.bandWidth = bandWidth;
 			this.surfaceSegments = surfaceSegments;
+			this.contourSegments = contourSegments;
 		}
 	}
 
@@ -76,12 +85,17 @@ public final class Loft {
 	 * connector distance, and validates complete side meshes in score order.
 	 * Opposing normalized knots within EPSILON/max(perimeters) share
 	 * a parameter while retaining their exact original positions. No finite arc is
-	 * collapsed. Each connector is straight; surfaceSegments height bands approximate
-	 * each bilinear patch with maximum positional error |a0-a1-b0+b1|/(4*surfaceSegments).
-	 * The default sixteen bands reduce this error sixteenfold versus one diagonal; this is
-	 * a relative tessellation policy, not an absolute accuracy or C1 smoothness promise.
+	 * collapsed. After phase ranking, contourSegments uniform parameters refine the
+	 * paired edges without changing the correspondence or moving original corners.
+	 * At most contourSegments-1 knots are added per ring; samples below model resolution
+	 * are skipped on either profile. Each connector stays straight; surfaceSegments
+	 * height bands approximate each resulting bilinear patch with maximum positional
+	 * error |a0-a1-b0+b1|/(4*surfaceSegments). Defaults are 32 height segments and 128
+	 * contour segments; these are relative tessellation controls, not an absolute
+	 * accuracy or C1 smoothness promise.
 	 * Original hard corners remain creases. Phase search is bounded, not globally optimal.
-	 * Mapping costs O(maxSeams*(n+m)*log(n+m)); surface size is O(surfaceSegments*(n+m)).
+	 * Mapping costs O(maxSeams*(n+m)*log(n+m)); surface size is
+	 * O(surfaceSegments*(n+m+contourSegments)).
 	 * NEAREST_BOUNDARY projects original vertices onto the opposing boundary once;
 	 * distance ties, endpoint snapping and deduplication use Plane.getEPSILON();
 	 * nearest connections are accurate within this model tolerance. It adds at most

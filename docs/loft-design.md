@@ -29,15 +29,17 @@ bending the connections into curves.
 
 ```java
 CSG fast = Loft.polygons(first, second, Loft.Mode.FAST);
-Loft.SearchOptions options = new Loft.SearchOptions(16, 65536, 32, 32);
+Loft.SearchOptions options = new Loft.SearchOptions(16, 65536, 32, 64, 128);
 CSG finer = Loft.polygons(first, second, Loft.Mode.SMOOTH_RULED, options);
 ```
 
 The options are maximum seam/phase candidates, the DP full-grid state threshold,
-the DP band half-width, and height subdivisions (`surfaceSegments`). The default
-height subdivision is 16; the example requests 32. The three-argument constructor
-remains available and uses 16 subdivisions. Ruled mode uses the phase and height
-options; the other two budgets apply to DP modes. These are search/resolution
+the DP band half-width, height subdivisions (`surfaceSegments`), and uniform
+contour subdivisions (`contourSegments`). Defaults are 32 height and 128 contour
+segments; the example requests 64 height segments. The three- and four-argument
+constructors remain available and default contour resolution to 128. Ruled mode
+uses phase and surface resolution; the two DP budgets apply to other modes.
+Contour resolution `1` retains source knots only. These are search/resolution
 controls, rather than input vertex limits.
 
 ## Implemented checks
@@ -92,18 +94,29 @@ triangles: its diagonal became a visible artificial crease.
    a global optimality guarantee. The L/oval regression requires less diagonal
    creasing than distance-only phase selection, with less than 5% extra integrated
    squared distance for that fixture.
-3. Build height bands through linear interpolation of matched endpoint pairs.
-   All sampled generator lines remain straight. Reuse exact endpoint rings for
-   the shared cap triangulation and check the entire generated side mesh for
-   intersections before native measurement.
+3. After phase ranking, merge uniformly spaced parameters into the original
+   paired linear segments. Keep every original corner exactly, and use the same
+   interpolation parameter on both outlines. At most `contourSegments-1` points
+   are added per ring, independently of the number of original intervals. New
+   samples too close to either the previous accepted or next original point on
+   either ring are skipped within model tolerance. Phase scores remain unchanged.
+4. Build height bands through linear interpolation of matched endpoint pairs.
+   All sampled generator lines remain straight. Reuse exact refined endpoint
+   rings for shared cap triangulation, and check the entire generated side mesh
+   for intersections before native measurement.
 
 For a patch with endpoint edges `(a0,a1)` and `(b0,b1)`, using `h` height bands
 bounds the positional discrepancy from its bilinear surface by
-`|a0-a1-b0+b1|/(4*h)`. Sixteen bands reduce this discrepancy sixteenfold compared
-with one diagonal. This is a tessellation bound, not a guarantee of C1 continuity
-or of a fixed maximum normal-angle error. The original polygon corners remain
-real creases. Increasing `surfaceSegments` refines the approximation without
-changing the source outlines or introducing curved generators.
+`|a0-a1-b0+b1|/(4*h)`. The formula applies to each resulting contour subpatch.
+Refining height alone has a normal-angle limit when patches remain wide, so the
+default also refines around the contours. For example, the coarse L/oval fixture
+still had an 11.8-degree internal diagonal crease at 64 height bands with source
+knots only; refining both directions reduces it to about 3.1 degrees.
+
+These are tessellation controls, not a C1 continuity or absolute normal-angle
+guarantee. Original polygon corners remain real creases. Both resolutions refine
+the same piecewise-bilinear correspondence without changing the source outlines
+or introducing curved generators.
 
 Opposing normalized knots within `EPSILON/max(perimeters)` can share a parameter
 while retaining their exact original corner positions. Same-contour corners are
@@ -111,25 +124,35 @@ never discarded. Remaining intervals that cannot be represented above the model
 tolerance are rejected, rather than silently collapsed.
 
 Mapping work is `O(maxSeams*(n+m)*log(n+m))`, and the side mesh has
-`O(surfaceSegments*(n+m))` triangles. Complete intersection checking still has a
+`O(surfaceSegments*(n+m+contourSegments))` triangles. Complete intersection checking still has a
 quadratic worst case. Uniform phase sampling is bounded; canonical starts make
 it independent of cyclic input labels, but do not guarantee selection of the
 same geometric phase under every rigid rotation.
 
 ### L/oval regression measurements
 
-The following compare one band with the default 16 bands on the same selected
-mapping, isolating the artificial diagonal crease:
+The following use unchanged SVG outlines and the same ranked correspondence.
+Angles measure the largest internal diagonal crease, excluding genuine corners
+between source-profile edges.
 
-| Profile | Maximum diagonal angle, 1 band | Maximum diagonal angle, 16 bands | Bilinear positional-error bound, 16 bands |
+| Profile | Previous H16/C1 | Default H32/C128 | Fine H64/C128 |
 | --- | ---: | ---: | ---: |
-| L to oval20 | 114.83 degrees | 14.51 degrees | 0.01940 mm |
-| L to oval1024 | 108.31 degrees | 10.81 degrees | 0.000381 mm |
+| L to oval20 | 14.51 degrees | 6.13 degrees | 3.06 degrees |
+| L to oval1024 | 10.81 degrees | 5.44 degrees | 2.72 degrees |
+| Dissimilar U shapes | 29.75 degrees | 5.62 degrees | 4.33 degrees |
 
-The dense L/oval default loft measured approximately 2.6 to 2.9 seconds locally,
-including export and test assertions. These are observations, not runtime
-thresholds. Before/after 3MFs are in
-`loft-test-cases/results/LoftSmoothRuledTest/concaveComparisons/`.
+The paired-ring vertex counts change from 25 to 144, 1,029 to 1,148, and 17 to 136,
+respectively. Refinement therefore helps coarse profiles without multiplying every
+interval of already dense profiles. More surface samples still increase mesh
+size, intersection-checking cost, and export time.
+
+For the dense fixture, one local public-API measurement was approximately 3.1,
+7.6 and 16.3 seconds for the three settings, including validation and Manifold
+measurements but excluding 3MF export. These observations are not timing limits.
+
+Comparison 3MFs are together in `loft-test-cases/results/LoftContourRefinementTest/`,
+with filenames such as `comparisons--oval20-H32-C128.3mf`. Each test suite has a
+single output folder, with the test name included in every filename.
 
 ## Nearest boundary correspondence
 

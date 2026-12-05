@@ -23,7 +23,7 @@ public class LoftSmoothRuledTest {
 		for (int i = 0; i < options.maxSeams; i++)
 			candidates.add(new LoftSmoothRuled.Mapping(first, second, (double) i / options.maxSeams));
 		Collections.sort(candidates, java.util.Comparator.comparingDouble(candidate -> candidate.score));
-		LoftSmoothRuled.Mapping shortest = candidates.get(0);
+		LoftSmoothRuled.Mapping shortest = candidates.get(0).refine(options.contourSegments);
 		List<Polygon> shortestSides = LoftSmoothRuled.bands(Polygon.fromPoints(shortest.a),
 				Polygon.fromPoints(shortest.b), options.surfaceSegments);
 		LoftGeometry.validateMesh(shortestSides);
@@ -165,7 +165,7 @@ public class LoftSmoothRuledTest {
 		CSG explicit = Loft.polygons(a, b, Loft.Mode.SMOOTH_RULED);
 		assertTrue(java.util.Arrays.equals(explicit.getVertices(), implicit.getVertices()));
 		assertTrue(java.util.Arrays.equals(explicit.getTriangles(), implicit.getTriangles()));
-		assertEquals(16, new Loft.SearchOptions(4, 1, 2).surfaceSegments);
+		assertEquals(32L, (long) new Loft.SearchOptions(4, 1, 2).surfaceSegments);
 		try {
 			new Loft.SearchOptions(4, 1, 2, 0);
 			fail("Zero height segments must be rejected");
@@ -178,7 +178,7 @@ public class LoftSmoothRuledTest {
 		assertEquals("Exact integrated squared distance for a prism", 9, mapping.score, 1e-12);
 	}
 
-	private static double maxDiagonalAngle(List<Polygon> triangles) {
+	static double maxDiagonalAngle(List<Polygon> triangles) {
 		double maximum = 0;
 		for (int i = 0; i < triangles.size(); i += 2) {
 			Vector3d a = triangles.get(i).getPlane().getNormal();
@@ -201,7 +201,7 @@ public class LoftSmoothRuledTest {
 		return integral / perimeter;
 	}
 
-	private static void assertBoundary(Polygon original, Polygon refined) {
+	static void assertBoundary(Polygon original, Polygon refined) {
 		List<Vector3d> originalPoints = original.getPoints(), refinedPoints = refined.getPoints();
 		for (Vector3d point : originalPoints)
 			assertTrue("Every original corner is retained exactly",

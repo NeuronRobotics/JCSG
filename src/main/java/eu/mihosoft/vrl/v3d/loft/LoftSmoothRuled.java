@@ -34,8 +34,9 @@ final class LoftSmoothRuled {
 			Polygon start, end;
 			List<Polygon> mesh;
 			try {
-				start = Polygon.fromPoints(mapping.a, a.getStorage());
-				end = Polygon.fromPoints(mapping.b, b.getStorage());
+				Mapping refined = mapping.refine(options.contourSegments);
+				start = Polygon.fromPoints(refined.a, a.getStorage());
+				end = Polygon.fromPoints(refined.b, b.getStorage());
 				mesh = bands(start, end, options.surfaceSegments);
 				LoftGeometry.validateMesh(mesh);
 			} catch (IllegalArgumentException | ColinearPointsException rejected) {
@@ -77,8 +78,52 @@ final class LoftSmoothRuled {
 
 	static final class Mapping {
 		final List<Vector3d> a = new ArrayList<>(), b = new ArrayList<>();
+		final List<Double> parameters = new ArrayList<>();
 		final double score;
 		final double normalVariation;
+
+
+		private Mapping(double score, double normalVariation) {
+			this.score = score;
+			this.normalVariation = normalVariation;
+		}
+
+		/** Refines only the ranked correspondence; near-original samples are skipped on either profile. */
+		Mapping refine(int segments) {
+			if (segments < 1)
+				throw new IllegalArgumentException("Contour segments must be positive");
+			if (segments == 1)
+				return this;
+			Mapping result = new Mapping(score, normalVariation);
+			int sample = 0;
+			for (int i = 0; i < a.size(); i++) {
+				int j = (i + 1) % a.size();
+				double lo = parameters.get(i), hi = j == 0 ? 1 : parameters.get(j);
+				result.a.add(a.get(i));
+				result.b.add(b.get(i));
+				result.parameters.add(lo);
+				while (sample < segments && (double) sample / segments <= lo)
+					sample++;
+				while (sample < segments && (double) sample / segments < hi) {
+					double u = (double) sample++ / segments;
+					double t = (u - lo) / (hi - lo);
+					Vector3d ap = a.get(i).plus(a.get(j).minus(a.get(i)).times(t));
+					Vector3d bp = b.get(i).plus(b.get(j).minus(b.get(i)).times(t));
+					int previous = result.a.size() - 1;
+					if (tooClose(ap, result.a.get(previous)) || tooClose(bp, result.b.get(previous))
+							|| tooClose(ap, a.get(j)) || tooClose(bp, b.get(j)))
+						continue;
+					result.a.add(ap);
+					result.b.add(bp);
+					result.parameters.add(u);
+				}
+			}
+			return result;
+		}
+
+		private static boolean tooClose(Vector3d a, Vector3d b) {
+			return a.minus(b).magnitude() <= Plane.getEPSILON();
+		}
 
 		Mapping(Boundary first, Boundary second, double phase) {
 			// Coalesce only opposing knots within model resolution; retain both original corners;
@@ -93,7 +138,6 @@ final class LoftSmoothRuled {
 				knots.add(new Knot(s, second.points.get(i), false));
 			}
 			Collections.sort(knots, Comparator.comparingDouble(knot -> knot.s));
-			List<Double> parameters = new ArrayList<>();
 			for (int i = 0; i < knots.size(); i++) {
 				Knot knot = knots.get(i);
 				Vector3d ap = knot.first ? knot.point : first.at(knot.s);
