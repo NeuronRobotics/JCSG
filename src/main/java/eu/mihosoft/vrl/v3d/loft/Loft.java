@@ -80,7 +80,12 @@ public final class Loft {
 	/**
 	 * Searches candidate paths, then checks their geometry independently.
 	 * SMOOTH_RULED matches normalized arc length one-to-one, retaining every original
-	 * corner in common refined rings. It ranks maxSeams uniform cyclic phases by their
+	 * corner in common refined rings. If no sampled phase has representable arc-length
+	 * correspondence, short intervals receive a model-resolution parameter floor based
+	 * on the smaller perimeter and are renormalized before checking the same phases.
+	 * Only correspondence changes, never original vertex positions; already
+	 * representable arc-length mappings remain unchanged.
+	 * It ranks maxSeams uniform cyclic phases by their
 	 * worst bilinear-patch corner-normal variation, then the exact integral of squared
 	 * connector distance, and validates complete side meshes in score order.
 	 * Opposing normalized knots within EPSILON/max(perimeters) share

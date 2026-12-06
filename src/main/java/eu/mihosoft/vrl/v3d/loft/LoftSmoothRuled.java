@@ -10,7 +10,10 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-/** Order-preserving arc-length correspondence and piecewise-linear straight ruled sides. */
+/**
+ * Order-preserving arc-length correspondence and piecewise-linear straight ruled sides.
+ * Sub-resolution parameter intervals are expanded without moving original profile vertices.
+ */
 final class LoftSmoothRuled {
 	final Polygon first;
 	final Polygon second;
@@ -19,17 +22,17 @@ final class LoftSmoothRuled {
 	LoftSmoothRuled(Polygon a, Polygon b, Loft.SearchOptions options) throws ColinearPointsException {
 		Boundary aa = new Boundary(a.getPoints()), bb = new Boundary(b.getPoints());
 		List<Mapping> candidates = new ArrayList<>();
-		for (int i = 0; i < options.maxSeams; i++) {
-			try {
-				candidates.add(new Mapping(aa, bb, (double) i / options.maxSeams));
-			} catch (IllegalArgumentException rejected) {
-				// Unrepresentable knot intervals are not admissible correspondences;
-			}
+		IllegalArgumentException failure = new IllegalArgumentException(
+				"No valid smooth ruled phase within search budget");
+		collectMappings(aa, bb, options.maxSeams, candidates, failure);
+		if (candidates.isEmpty()) {
+			double smallerPerimeter = Math.min(aa.length, bb.length);
+			LoftBoundaryParameters.resolve(aa.knots, smallerPerimeter);
+			LoftBoundaryParameters.resolve(bb.knots, smallerPerimeter);
+			collectMappings(aa, bb, options.maxSeams, candidates, failure);
 		}
 		Collections.sort(candidates, Comparator.comparingDouble((Mapping candidate) -> candidate.normalVariation)
 				.thenComparingDouble(candidate -> candidate.score));
-		IllegalArgumentException failure = new IllegalArgumentException(
-				"No valid smooth ruled phase within search budget");
 		for (Mapping mapping : candidates) {
 			Polygon start, end;
 			List<Polygon> mesh;
@@ -49,6 +52,17 @@ final class LoftSmoothRuled {
 			return;
 		}
 		throw failure;
+	}
+
+	private static void collectMappings(Boundary first, Boundary second, int phases, List<Mapping> candidates,
+			IllegalArgumentException failure) {
+		for (int i = 0; i < phases; i++) {
+			try {
+				candidates.add(new Mapping(first, second, (double) i / phases));
+			} catch (IllegalArgumentException rejected) {
+				failure.addSuppressed(rejected);
+			}
+		}
 	}
 
 	static List<Polygon> bands(Polygon a, Polygon b, int segments) throws ColinearPointsException {

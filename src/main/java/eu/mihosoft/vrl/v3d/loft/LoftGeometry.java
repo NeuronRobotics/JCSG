@@ -84,9 +84,10 @@ final class LoftGeometry {
 				List<Vector3d> shared = new ArrayList<>();
 				for (Vector3d p : a.points)
 					for (Vector3d q : b.points)
-						if (p.minus(q).magnitude() <= Plane.getEPSILON())
+						if (TriangleIncidence.same(p, q))
 							shared.add(p);
-				if (shared.size() == 3 || crosses(a, b, shared) || crosses(b, a, shared)) {
+				if (shared.size() == 3 || TriangleIncidence.crosses(a.points, b.points, shared)
+						|| TriangleIncidence.crosses(b.points, a.points, shared)) {
 					return false;
 				}
 			}
@@ -113,48 +114,8 @@ final class LoftGeometry {
 		return axis == 0 ? point.x : axis == 1 ? point.y : point.z;
 	}
 
-	private static boolean crosses(Face a, Face b, List<Vector3d> shared) {
-		double eps = Plane.getEPSILON();
-		for (int i = 0; i < 3; i++) {
-			Vector3d p = a.points.get(i), q = a.points.get((i + 1) % 3);
-			double dp = b.normal.dot(p.minus(b.points.get(0)));
-			double dq = b.normal.dot(q.minus(b.points.get(0)));
-			if (Math.abs(dp) <= eps && Math.abs(dq) <= eps) {
-				Geometry edge = FACTORY
-						.createLineString(new Coordinate[]{b.projection.project(p), b.projection.project(q)});
-				Geometry intersection = edge.intersection(b.projection.shape);
-				for (Coordinate c : intersection.getCoordinates()) {
-					Vector3d point = b.projection.lift(c);
-					if (!allowed(point, shared))
-						return true;
-				}
-			} else if (!((dp > eps && dq > eps) || (dp < -eps && dq < -eps))) {
-				double t = dp / (dp - dq);
-				t = Math.max(0, Math.min(1, t));
-				Vector3d point = p.plus(q.minus(p).times(t));
-				Geometry projected = FACTORY.createPoint(b.projection.project(point));
-				if (b.projection.shape.distance(projected) <= eps && !allowed(point, shared))
-					return true;
-			}
-		}
-		return false;
-	}
-
-	private static boolean allowed(Vector3d point, List<Vector3d> shared) {
-		if (shared.isEmpty())
-			return false;
-		Vector3d p = shared.get(0);
-		if (shared.size() == 1)
-			return point.minus(p).magnitude() <= Plane.getEPSILON();
-		Vector3d edge = shared.get(1).minus(p);
-		double t = Math.max(0, Math.min(1, point.minus(p).dot(edge) / edge.dot(edge)));
-		return point.minus(p.plus(edge.times(t))).magnitude() <= Plane.getEPSILON();
-	}
-
 	private static final class Face {
 		final List<Vector3d> points;
-		final Vector3d normal;
-		final Projection projection;
 		final Envelope bounds = new Envelope();
 		double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
 
@@ -162,8 +123,6 @@ final class LoftGeometry {
 			points = polygon.getPoints();
 			if (points.size() != 3)
 				throw new IllegalArgumentException("Loft requires triangle faces");
-			normal = polygon.getPlane().getNormal();
-			projection = new Projection(polygon);
 			for (Vector3d p : points) {
 				bounds.expandToInclude(coordinate(p, (axis + 1) % 3), coordinate(p, (axis + 2) % 3));
 				minZ = Math.min(minZ, coordinate(p, axis));
@@ -194,8 +153,5 @@ final class LoftGeometry {
 			return new Coordinate(d.dot(u), d.dot(v));
 		}
 
-		Vector3d lift(Coordinate p) {
-			return origin.plus(u.times(p.x)).plus(v.times(p.y));
-		}
 	}
 }
