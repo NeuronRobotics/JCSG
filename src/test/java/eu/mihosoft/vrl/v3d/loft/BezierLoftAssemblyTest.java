@@ -34,15 +34,23 @@ public class BezierLoftAssemblyTest {
 	}
 
 	@Test
-	public void rejectsBackwardsDepartureAndApproachShortcuts() throws Throwable {
-		for (List<Polygon> profiles : Arrays.asList(Arrays.asList(profile(0, 0), profile(0, -10)),
-				Arrays.asList(profile(0, 0), profile(0, 10).flipped()))) {
-			try {
-				BezierLoftAssembly.assemble(profiles);
-				fail("A self-intersecting backward connection must request a control-point rollback");
-			} catch (IllegalArgumentException expected) {
-				assertTrue(expected.getMessage().contains("restore the previous control-point configuration"));
-			}
+	public void sidewaysAndBackwardsDeparturesUseGeometricValidation() throws Throwable {
+		// Departures that do not intersect themselves must loft even across an endpoint plane.
+		for (List<Polygon> profiles : Arrays.asList(Arrays.asList(profile(0, 0), profile(6, 10)),
+				Arrays.asList(profile(0, 0), profile(0, -10)))) {
+			BezierLoftAssembly.Result result = BezierLoftAssembly.assemble(profiles);
+			assertEquals(Arrays.asList(0, 1), result.indices);
+			valid(result, profiles);
+		}
+	}
+
+	@Test
+	public void genuinelySelfIntersectingEndpointsRequestRollback() throws Throwable {
+		try {
+			BezierLoftAssembly.assemble(Arrays.asList(profile(0, 0), profile(0, 10).flipped()));
+			fail("A self-intersecting connection must request a control-point rollback");
+		} catch (IllegalArgumentException expected) {
+			assertTrue(expected.getMessage().contains("restore the previous control-point configuration"));
 		}
 	}
 

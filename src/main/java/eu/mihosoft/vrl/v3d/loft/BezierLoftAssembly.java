@@ -90,9 +90,6 @@ final class BezierLoftAssembly {
 
 	private static CSG build(List<Polygon> world, List<Integer> indices) throws Throwable {
 		try (LoftTiming.Scope timing = LoftTiming.section("assembly.build slices=" + indices.size())) {
-			requireHalfspace(world.get(indices.get(1)), world.get(0), 1);
-			if (indices.get(indices.size() - 1) == world.size() - 1)
-				requireHalfspace(world.get(indices.get(indices.size() - 2)), world.get(world.size() - 1), -1);
 			ArrayList<Polygon> faces = new ArrayList<>();
 			for (int i = 0; i < indices.size() - 1; i++) {
 				try (LoftTiming.Scope segmentTiming = LoftTiming.section(
@@ -126,13 +123,6 @@ final class BezierLoftAssembly {
 			}
 			return mesh;
 		}
-	}
-
-	private static void requireHalfspace(Polygon profile, Polygon endpoint, int direction) {
-		Vector3d origin = endpoint.getPoints().get(0), normal = endpoint.getPlane().getNormal();
-		for (Vector3d point : profile.getPoints())
-			if (!(direction * point.minus(origin).dot(normal) > Plane.getEPSILON()))
-				throw new IllegalArgumentException("Bezier loft section reverses an endpoint tangent");
 	}
 
 	private static boolean onPlane(Polygon face, Polygon plane) {
