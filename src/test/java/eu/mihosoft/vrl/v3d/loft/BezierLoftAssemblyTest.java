@@ -63,6 +63,30 @@ public class BezierLoftAssemblyTest {
 	}
 
 	@Test
+	public void growsAlternatelyFromBothEndsWhenTheStartSideCollides() throws Throwable {
+		// Sections 3..6 are accepted from the start only if the out-of-order section 4/5 are skipped;
+		// the end-first alternation must still keep every non-colliding station.
+		List<Polygon> profiles = Arrays.asList(profile(0, 0), profile(0, 10), profile(0, 0), profile(0, 10),
+				profile(0, 0), profile(0, 10), profile(0, 20));
+		BezierLoftAssembly.Result result = BezierLoftAssembly.assemble(profiles);
+		valid(result, profiles);
+		assertEquals(Integer.valueOf(0), result.indices.get(0));
+		assertEquals(Integer.valueOf(profiles.size() - 1), result.indices.get(result.indices.size() - 1));
+	}
+
+	@Test
+	public void middleSectionThatTouchesThePreviousPlaneIsSkipped() throws Throwable {
+		// The coplanar middle section cannot join either neighbor; both endpoints survive.
+		List<Polygon> profiles = Arrays.asList(profile(0, 0), profile(0, 10), profile(0, 10), profile(0, 20));
+		BezierLoftAssembly.Result result = BezierLoftAssembly.assemble(profiles);
+		valid(result, profiles);
+		// Exactly one of the coplanar pair survives; both ends are always kept.
+		assertEquals(3, result.indices.size());
+		assertEquals(Integer.valueOf(3), result.indices.get(2));
+		assertTrue(result.indices.contains(1) ^ result.indices.contains(2));
+	}
+
+	@Test
 	public void endpointFailureBacktracksRatherThanReturningPrefix() throws Throwable {
 		List<Polygon> profiles = Arrays.asList(profile(0, 0), profile(0, 10), profile(0, 5));
 		BezierLoftAssembly.Result result = BezierLoftAssembly.assemble(profiles);

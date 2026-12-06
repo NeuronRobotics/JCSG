@@ -50,41 +50,70 @@ final class BezierLoftAssembly {
 						.section("assembly.fullRejected reason=" + geometricFailure.getMessage())) {
 				}
 			}
-			// Keep both endpoints and skip any interior section that cannot join the accepted prefix.
-			List<Integer> accepted = new ArrayList<>();
-			accepted.add(candidates.get(0));
-			int retry = 0;
-			for (int position = 1; position < candidates.size() - 1; position++) {
-				int candidate = candidates.get(position);
-				accepted.add(candidate);
-				try (LoftTiming.Scope candidateTiming = LoftTiming
-						.section("assembly.candidate index=" + candidate + " accepted=" + accepted)) {
-					build(world, accepted);
-				} catch (IllegalArgumentException skipped) {
-					accepted.remove(accepted.size() - 1);
-					try (LoftTiming.Scope rejected = LoftTiming.section("assembly.candidateRejected index=" + candidate
-							+ " accepted=" + accepted + " reason=" + skipped.getMessage())) {
-					}
+			// Grow both ends toward the middle; a section that touches or crosses the plane it
+			// would join is skipped and the next one from that end is tried.
+			List<Integer> left = new ArrayList<>();
+			left.add(candidates.get(0));
+			List<Integer> right = new ArrayList<>();
+			right.add(candidates.get(candidates.size() - 1));
+			int nextLeft = 1;
+			int nextRight = candidates.size() - 2;
+			boolean fromStart = true;
+			while (nextLeft <= nextRight) {
+				if (fromStart) {
+					int candidate = candidates.get(nextLeft++);
+					List<Integer> trial = new ArrayList<>(left);
+					trial.add(candidate);
+					if (joins(world, trial, "start", candidate))
+						left = trial;
+				} else {
+					int candidate = candidates.get(nextRight--);
+					List<Integer> trial = new ArrayList<>(right);
+					trial.add(0, candidate);
+					if (joins(world, trial, "end", candidate))
+						right = trial;
 				}
+				fromStart = !fromStart;
 			}
-			int endpoint = candidates.get(candidates.size() - 1);
+			// Join the two chains, dropping the outermost rejected section until they meet.
+			int retry = 0;
 			while (true) {
-				accepted.add(endpoint);
+				List<Integer> joined = new ArrayList<>(left);
+				joined.addAll(right);
 				try (LoftTiming.Scope retryTiming = LoftTiming.section(
-						"assembly.retry index=" + retry++ + " to=" + endpoint + " slices=" + accepted.size())) {
-					return new Result(build(world, accepted), accepted);
+						"assembly.retry index=" + retry++ + " joined=" + joined)) {
+					return new Result(build(world, joined), joined);
 				} catch (IllegalArgumentException failure) {
-					accepted.remove(accepted.size() - 1);
-					try (LoftTiming.Scope rejected = LoftTiming.section("assembly.endpointRejected to=" + endpoint
-							+ " accepted=" + accepted + " reason=" + failure.getMessage())) {
+					try (LoftTiming.Scope rejected = LoftTiming.section(
+							"assembly.endpointRejected joined=" + joined + " reason=" + failure.getMessage())) {
 					}
-					if (accepted.size() == 1)
+					if (left.size() + right.size() == 2)
 						throw new IllegalArgumentException("Bezier loft cannot connect its endpoint profiles; "
 								+ "restore the previous control-point configuration. Cause: " + failure.getMessage(),
 								failure);
-					accepted.remove(accepted.size() - 1);
+					if (left.size() >= right.size() && left.size() > 1)
+						left.remove(left.size() - 1);
+					else if (right.size() > 1)
+						right.remove(0);
+					else
+						left.remove(left.size() - 1);
 				}
 			}
+		}
+	}
+
+	/** True when the growing chain still lofts; a touching or crossing section is skipped. */
+	private static boolean joins(List<Polygon> world, List<Integer> trial, String side, int candidate)
+			throws Throwable {
+		try (LoftTiming.Scope scope = LoftTiming
+				.section("assembly.candidate side=" + side + " index=" + candidate)) {
+			build(world, trial);
+			return true;
+		} catch (IllegalArgumentException skipped) {
+			try (LoftTiming.Scope rejected = LoftTiming.section("assembly.candidateRejected side=" + side + " index="
+					+ candidate + " reason=" + skipped.getMessage())) {
+			}
+			return false;
 		}
 	}
 
