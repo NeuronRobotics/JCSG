@@ -4363,6 +4363,11 @@ public class CSG implements IuserAPI, Serializable {
 		planes = null;
 	}
 
+	private CSG exportGeometry(boolean repair) throws ColinearPointsException, NonManifoldShapeError {
+		// Validation can reindex the mesh; preserve the source used by existing views
+		return cloneShallow().makeManifold(repair);
+	}
+
 	public void toStl(Path path) {
 		if (CSG.defaultOptType == OptType.Manifold3d) {
 			try {
@@ -4413,11 +4418,11 @@ public class CSG implements IuserAPI, Serializable {
 	@Deprecated
 	public String toStlString(boolean repair) throws ColinearPointsException, NonManifoldShapeError {
 		StringBuilder sb = new StringBuilder();
-		makeManifold(repair);
+		CSG geometry = exportGeometry(repair);
 		String solidName = (name == null || name.length() == 0) ? "CSG_Export" : getName().replace(' ', '_');
 		sb.append("solid ").append(solidName).append("\n");
-		double[] verts = getVertices();
-		long[] tris = getTriangles();
+		double[] verts = geometry.getVertices();
+		long[] tris = geometry.getTriangles();
 
 		for (int i = 0; i < tris.length; i += 3) {
 			int i0 = (int) tris[i] * 3;
@@ -4466,7 +4471,7 @@ public class CSG implements IuserAPI, Serializable {
 	public StringBuilder toObjString(StringBuilder sb, boolean repair)
 			throws ColinearPointsException, NonManifoldShapeError {
 
-		makeManifold(repair);
+		CSG geometry = exportGeometry(repair);
 
 		sb.append("# Group").append("\n");
 		sb.append("g v3d.csg\n");
@@ -4474,8 +4479,8 @@ public class CSG implements IuserAPI, Serializable {
 
 		// --- Vertices ---
 		sb.append("\n# Vertices\n");
-		double[] verts = getVertices();
-		int vertCount = (int) getVertCount();
+		double[] verts = geometry.getVertices();
+		int vertCount = (int) geometry.getVertCount();
 		for (int i = 0; i < vertCount; i++) {
 			sb.append("v ").append(verts[i * 3]).append(" ").append(verts[i * 3 + 1]).append(" ")
 					.append(verts[i * 3 + 2]).append("\n");
@@ -4506,7 +4511,7 @@ public class CSG implements IuserAPI, Serializable {
 
 		// --- Faces ---
 		sb.append("\n# Faces\n");
-		long[] tris = getTriangles();
+		long[] tris = geometry.getTriangles();
 		for (int i = 0; i < tris.length; i += 3) {
 			// OBJ indices are 1-based
 			sb.append("f ").append(tris[i] + 1).append(" ").append(tris[i + 1] + 1).append(" ").append(tris[i + 2] + 1)
@@ -4613,11 +4618,11 @@ public class CSG implements IuserAPI, Serializable {
 			// ── one <object> per CSG, pid="1" pindex=N (0-based into basematerials)
 			for (int objIdx = 0; objIdx < csgs.size(); objIdx++) {
 				CSG csg = csgs.get(objIdx);
-				csg.makeManifold(repair);
+				CSG geometry = csg.exportGeometry(repair);
 
-				double[] verts = csg.getVertices();
-				long[] tris = csg.getTriangles();
-				int vCount = (int) csg.getVertCount();
+				double[] verts = geometry.getVertices();
+				long[] tris = geometry.getTriangles();
+				int vCount = (int) geometry.getVertCount();
 
 				String objName = (csg.getName() == null || csg.getName().isEmpty())
 						? "CSG_" + (objIdx + 1)
