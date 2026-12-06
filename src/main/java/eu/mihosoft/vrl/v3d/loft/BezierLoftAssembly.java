@@ -80,8 +80,8 @@ final class BezierLoftAssembly {
 			while (true) {
 				List<Integer> joined = new ArrayList<>(left);
 				joined.addAll(right);
-				try (LoftTiming.Scope retryTiming = LoftTiming.section(
-						"assembly.retry index=" + retry++ + " joined=" + joined)) {
+				try (LoftTiming.Scope retryTiming = LoftTiming
+						.section("assembly.retry index=" + retry++ + " joined=" + joined)) {
 					return new Result(build(world, joined), joined);
 				} catch (IllegalArgumentException failure) {
 					try (LoftTiming.Scope rejected = LoftTiming.section(
@@ -105,8 +105,7 @@ final class BezierLoftAssembly {
 	/** True when the growing chain still lofts; a touching or crossing section is skipped. */
 	private static boolean joins(List<Polygon> world, List<Integer> trial, String side, int candidate)
 			throws Throwable {
-		try (LoftTiming.Scope scope = LoftTiming
-				.section("assembly.candidate side=" + side + " index=" + candidate)) {
+		try (LoftTiming.Scope scope = LoftTiming.section("assembly.candidate side=" + side + " index=" + candidate)) {
 			build(world, trial);
 			return true;
 		} catch (IllegalArgumentException skipped) {
