@@ -24,7 +24,8 @@ public final class BezierLoft {
 	private final List<Polygon> local, world;
 	private final List<Transform> transforms;
 	private final List<CSG> displays;
-	private Optional<CSG> result = Optional.empty();
+	private Optional<BezierLoftAssembly.Result> result = Optional.empty();
+	private Optional<List<Integer>> assembledCandidates = Optional.empty();
 
 	private BezierLoft(double length, CSG straight, List<Polygon> local, List<Polygon> world,
 			List<Transform> transforms, List<CSG> displays) {
@@ -213,38 +214,35 @@ public final class BezierLoft {
 		return Collections.unmodifiableList(copy);
 	}
 
-	/** Builds successive ordinary lofts; removes only internal station-plane caps. */
-	public synchronized CSG toCSG() throws Throwable {
-		if (result.isPresent())
-			return result.get().clone();
-		ArrayList<Polygon> faces = new ArrayList<>();
-		for (int i = 0; i < world.size() - 1; i++) {
-			Polygon a = world.get(i), b = world.get(i + 1);
-			CSG segment = Loft.polygons(a, b, Loft.Mode.OPTIMIZED);
-			for (Polygon face : segment.generatePolygonsFromMesh()) {
-				if (i > 0 && onPlane(face, a) || i < world.size() - 2 && onPlane(face, b))
-					continue;
-				faces.add(face);
-			}
-		}
-		CSG mesh = new CSG().processPolygonsToTriangles(faces, CSG.VertexIndexing.EXACT);
-		LoftTopology.validateClosedEdges(mesh);
-		LoftGeometry.validateMesh(faces);
-		CSGManifold3d backend = new CSGManifold3d();
-		try {
-			Loft.measured(backend, mesh);
-		} finally {
-			backend.close();
-		}
-		result = Optional.of(mesh);
-		return mesh.clone();
+	/** Empty until a complete endpoint-to-endpoint assembly succeeds. */
+	public synchronized Optional<List<Integer>> getRetainedSectionIndices() {
+		return result.map(value -> Collections.unmodifiableList(new ArrayList<>(value.indices)));
 	}
 
-	private static boolean onPlane(Polygon face, Polygon plane) {
-		Vector3d origin = plane.getPoints().get(0), normal = plane.getPlane().getNormal();
-		for (Vector3d p : face.getPoints())
-			if (Math.abs(p.minus(origin).dot(normal)) > Plane.getEPSILON())
-				return false;
-		return true;
+	public synchronized Optional<List<Polygon>> getRetainedSections() {
+		return result.map(value -> {
+			List<Polygon> retained = new ArrayList<>();
+			for (int index : value.indices)
+				retained.add(world.get(index));
+			return copies(retained);
+		});
+	}
+
+	public synchronized CSG toCSG() throws Throwable {
+		List<Integer> candidates = new ArrayList<>();
+		for (int i = 0; i < world.size(); i++)
+			candidates.add(i);
+		return toCSG(candidates);
+	}
+
+	/** Assembles an ordered subset of requested stations; further pruning preserves both endpoints. */
+	public synchronized CSG toCSG(List<Integer> candidateIndices) throws Throwable {
+		List<Integer> candidates = new ArrayList<>(Objects.requireNonNull(candidateIndices, "candidateIndices"));
+		if (!assembledCandidates.isPresent() || !assembledCandidates.get().equals(candidates)) {
+			BezierLoftAssembly.Result assembled = BezierLoftAssembly.assemble(world, candidates);
+			result = Optional.of(assembled);
+			assembledCandidates = Optional.of(Collections.unmodifiableList(candidates));
+		}
+		return result.get().mesh.clone();
 	}
 }
