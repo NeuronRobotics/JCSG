@@ -18,13 +18,18 @@ final class LoftGreedy {
 	}
 
 	static List<Polygon> sides(Polygon a, Polygon b) throws ColinearPointsException {
+		return sides(a, b, Loft.Validation.INTERNAL);
+	}
+
+	static List<Polygon> sides(Polygon a, Polygon b, Loft.Validation validation) throws ColinearPointsException {
 		ArrayList<Polygon> faces = new ArrayList<>();
 		int n = a.getVertices().size(), m = b.getVertices().size();
 		if (n == m) {
 			List<Polygon> sides = Extrude.monotoneExtrude(b, a);
 			if (sides.size() != 2 * n)
 				throw new IllegalArgumentException("Degenerate loft side");
-			LoftGeometry.validateMesh(sides);
+			if (validation == Loft.Validation.INTERNAL)
+				LoftGeometry.validateMesh(sides);
 			faces.addAll(sides);
 		} else {
 			int seam = nearestIndex(a.getPoints(), b.getPoints());

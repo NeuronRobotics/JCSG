@@ -124,7 +124,9 @@ final class BezierLoftAssembly {
 						"assembly.segment index=" + i + " from=" + indices.get(i) + " to=" + indices.get(i + 1))) {
 					Polygon a = world.get(indices.get(i)), b = world.get(indices.get(i + 1));
 					// Prepared sections share template indices; bending must not rematch their vertices.
-					CSG segment = Loft.polygons(a, b, Loft.Mode.FAST);
+					// The merged faces are validated once below, so per-segment side validation would repeat it.
+					CSG segment = Loft.polygons(a, b, Loft.Mode.FAST, Loft.SearchOptions.DEFAULT,
+							Loft.Validation.DEFERRED);
 					try (LoftTiming.Scope capTiming = LoftTiming.section("assembly.stripCaps index=" + i)) {
 						for (Polygon face : segment.generatePolygonsFromMesh()) {
 							if (i > 0 && onPlane(face, a) || i < indices.size() - 2 && onPlane(face, b))

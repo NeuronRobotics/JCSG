@@ -31,6 +31,14 @@ public final class Loft {
 		FAST
 	}
 
+	/** Who checks that the generated sides do not self-intersect. */
+	enum Validation {
+		/** Every candidate side mesh is checked before it is returned. */
+		INTERNAL,
+		/** The caller checks the assembled mesh, so a per-segment check would repeat its work. Only valid for FAST. */
+		DEFERRED
+	}
+
 	/** Explicit search budgets; no budget guarantees a complete search. */
 	public static final class SearchOptions {
 		/** Sixteen seams, 65,536 full-grid states, 32-cell half bands, 32 height segments, and 128 contour segments. */
@@ -124,11 +132,20 @@ public final class Loft {
 	 * @throws Throwable if shared triangulation or native measurement fails
 	 */
 	public static CSG polygons(Polygon first, Polygon second, Mode mode, SearchOptions options) throws Throwable {
+		return polygons(first, second, mode, options, Validation.INTERNAL);
+	}
+
+	static CSG polygons(Polygon first, Polygon second, Mode mode, SearchOptions options, Validation validation)
+			throws Throwable {
 		try (LoftTiming.Scope timing = LoftTiming.section("loft.polygons mode=" + mode)) {
 			Objects.requireNonNull(mode, "mode");
 			Objects.requireNonNull(options, "options");
+			Objects.requireNonNull(validation, "validation");
 			Objects.requireNonNull(first, "first");
 			Objects.requireNonNull(second, "second");
+			// SMOOTH_RULED and NEAREST_BOUNDARY reject candidates by validating them, so they cannot defer.
+			if (validation == Validation.DEFERRED && mode != Mode.FAST)
+				throw new IllegalArgumentException("Deferred side validation requires FAST mode");
 			try (LoftTiming.Scope contourTiming = LoftTiming.section("loft.validateContours")) {
 				LoftGeometry.validateContour(first);
 				LoftGeometry.validateContour(second);
@@ -154,7 +171,7 @@ public final class Loft {
 					b = refined.second;
 					sides = LoftOptimized.sides(a, b, options, refined.preference);
 				} else {
-					sides = mode == Mode.FAST ? LoftGreedy.sides(a, b) : LoftOptimized.sides(a, b, options);
+					sides = mode == Mode.FAST ? LoftGreedy.sides(a, b, validation) : LoftOptimized.sides(a, b, options);
 				}
 			}
 			ArrayList<Polygon> faces = new ArrayList<>();
