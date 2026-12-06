@@ -50,11 +50,13 @@ final class LoftGeometry {
 	}
 
 	static void validateMesh(List<Polygon> faces) {
-		MeshIndex index = new MeshIndex(faces);
-		for (Polygon face : faces) {
-			if (!index.accepts(face))
-				throw new IllegalArgumentException("Loft triangles intersect outside their shared edge or vertex");
-			index.add(face);
+		try (LoftTiming.Scope timing = LoftTiming.section("geometry.validateMesh faces=" + faces.size())) {
+			MeshIndex index = new MeshIndex(faces);
+			for (Polygon face : faces) {
+				if (!index.accepts(face))
+					throw new IllegalArgumentException("Loft triangles intersect outside their shared edge or vertex");
+				index.add(face);
+			}
 		}
 	}
 

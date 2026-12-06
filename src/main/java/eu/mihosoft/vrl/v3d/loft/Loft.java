@@ -124,57 +124,74 @@ public final class Loft {
 	 * @throws Throwable if shared triangulation or native measurement fails
 	 */
 	public static CSG polygons(Polygon first, Polygon second, Mode mode, SearchOptions options) throws Throwable {
-		Objects.requireNonNull(mode, "mode");
-		Objects.requireNonNull(options, "options");
-		Objects.requireNonNull(first, "first");
-		Objects.requireNonNull(second, "second");
-		LoftGeometry.validateContour(first);
-		LoftGeometry.validateContour(second);
-		double firstSide = LoftGeometry.side(second, first);
-		double secondSide = LoftGeometry.side(first, second);
-		Polygon a = firstSide > 0 ? first.clone() : reverse(first);
-		Polygon b = secondSide < 0 ? second.clone() : reverse(second);
-		List<Polygon> sides;
-		if (mode == Mode.SMOOTH_RULED) {
-			LoftSmoothRuled ruled = new LoftSmoothRuled(a, b, options);
-			a = ruled.first;
-			b = ruled.second;
-			sides = ruled.sides;
-		} else if (mode == Mode.NEAREST_BOUNDARY) {
-			LoftNearestBoundary refined = new LoftNearestBoundary(a, b);
-			a = refined.first;
-			b = refined.second;
-			sides = LoftOptimized.sides(a, b, options, refined.preference);
-		} else {
-			sides = mode == Mode.FAST ? LoftGreedy.sides(a, b) : LoftOptimized.sides(a, b, options);
-		}
-		ArrayList<Polygon> faces = new ArrayList<>();
-		faces.addAll(PolygonUtil.triangulatePolygon(a.flipped()));
-		faces.addAll(PolygonUtil.triangulatePolygon(b.clone()));
-		faces.addAll(sides);
-		// Strict opposing halfspaces separate cap interiors from every side triangle;
-		CSG mesh = new CSG().processPolygonsToTriangles(faces, CSG.VertexIndexing.EXACT);
-		LoftTopology.validateClosedEdges(mesh);
-		CSGManifold3d manifold = CSG.getManifold();
-		if (manifold != null)
-			return measured(manifold, mesh);
-		CSGManifold3d local = new CSGManifold3d();
-		try {
-			return measured(local, mesh);
-		} finally {
-			local.close();
+		try (LoftTiming.Scope timing = LoftTiming.section("loft.polygons mode=" + mode)) {
+			Objects.requireNonNull(mode, "mode");
+			Objects.requireNonNull(options, "options");
+			Objects.requireNonNull(first, "first");
+			Objects.requireNonNull(second, "second");
+			try (LoftTiming.Scope contourTiming = LoftTiming.section("loft.validateContours")) {
+				LoftGeometry.validateContour(first);
+				LoftGeometry.validateContour(second);
+			}
+			double firstSide, secondSide;
+			try (LoftTiming.Scope halfspaceTiming = LoftTiming.section("loft.halfspaces")) {
+				firstSide = LoftGeometry.side(second, first);
+				secondSide = LoftGeometry.side(first, second);
+			}
+			Polygon a, b;
+			a = firstSide > 0 ? first.clone() : reverse(first);
+			b = secondSide < 0 ? second.clone() : reverse(second);
+			List<Polygon> sides;
+			try (LoftTiming.Scope sideTiming = LoftTiming.section("loft.sideGeneration mode=" + mode)) {
+				if (mode == Mode.SMOOTH_RULED) {
+					LoftSmoothRuled ruled = new LoftSmoothRuled(a, b, options);
+					a = ruled.first;
+					b = ruled.second;
+					sides = ruled.sides;
+				} else if (mode == Mode.NEAREST_BOUNDARY) {
+					LoftNearestBoundary refined = new LoftNearestBoundary(a, b);
+					a = refined.first;
+					b = refined.second;
+					sides = LoftOptimized.sides(a, b, options, refined.preference);
+				} else {
+					sides = mode == Mode.FAST ? LoftGreedy.sides(a, b) : LoftOptimized.sides(a, b, options);
+				}
+			}
+			ArrayList<Polygon> faces = new ArrayList<>();
+			try (LoftTiming.Scope capTiming = LoftTiming.section("loft.caps")) {
+				faces.addAll(PolygonUtil.triangulatePolygon(a.flipped()));
+				faces.addAll(PolygonUtil.triangulatePolygon(b.clone()));
+			}
+			faces.addAll(sides);
+			// Strict opposing halfspaces separate cap interiors from every side triangle;
+			CSG mesh;
+			try (LoftTiming.Scope indexTiming = LoftTiming.section("loft.index faces=" + faces.size())) {
+				mesh = new CSG().processPolygonsToTriangles(faces, CSG.VertexIndexing.EXACT);
+			}
+			LoftTopology.validateClosedEdges(mesh);
+			CSGManifold3d manifold = CSG.getManifold();
+			if (manifold != null)
+				return measured(manifold, mesh);
+			CSGManifold3d local = new CSGManifold3d();
+			try {
+				return measured(local, mesh);
+			} finally {
+				local.close();
+			}
 		}
 	}
 
 	static CSG measured(CSGManifold3d manifold, CSG mesh) throws Throwable {
-		CSG result = manifold.calculateAreaAndSurfaceArea(mesh);
-		if (!Double.isFinite(result.getVolume()) || result.getVolume() <= 0 || !Double.isFinite(result.getSurfaceArea())
-				|| result.getSurfaceArea() <= 0)
-			throw new IllegalArgumentException("Loft has no finite positive volume and area");
-		// Measurement must not replace the validated boundary correspondence with native retriangulation;
-		mesh.setVolume(result.getVolume());
-		mesh.setSurfaceArea(result.getSurfaceArea());
-		return mesh;
+		try (LoftTiming.Scope timing = LoftTiming.section("loft.nativeMeasurement")) {
+			CSG result = manifold.calculateAreaAndSurfaceArea(mesh);
+			if (!Double.isFinite(result.getVolume()) || result.getVolume() <= 0
+					|| !Double.isFinite(result.getSurfaceArea()) || result.getSurfaceArea() <= 0)
+				throw new IllegalArgumentException("Loft has no finite positive volume and area");
+			// Measurement must not replace the validated boundary correspondence with native retriangulation;
+			mesh.setVolume(result.getVolume());
+			mesh.setSurfaceArea(result.getSurfaceArea());
+			return mesh;
+		}
 	}
 
 	private static Polygon reverse(Polygon polygon) throws ColinearPointsException {

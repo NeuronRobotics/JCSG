@@ -39,9 +39,9 @@ public class BezierLoftAssemblyTest {
 				Arrays.asList(profile(0, 0), profile(0, 10).flipped()))) {
 			try {
 				BezierLoftAssembly.assemble(profiles);
-				fail("A closed mesh must not reverse the endpoint tangents");
+				fail("A self-intersecting backward connection must request a control-point rollback");
 			} catch (IllegalArgumentException expected) {
-				assertTrue(expected.getCause().getMessage().contains("endpoint tangent"));
+				assertTrue(expected.getMessage().contains("restore the previous control-point configuration"));
 			}
 		}
 	}
@@ -69,8 +69,7 @@ public class BezierLoftAssemblyTest {
 			BezierLoftAssembly.assemble(Arrays.asList(profile(0, 0), profile(0, 10), profile(1, 0)));
 			fail("Must not return the valid intermediate prefix");
 		} catch (IllegalArgumentException expected) {
-			assertTrue(expected.getMessage().contains("only one usable profile"));
-			assertNotNull(expected.getCause());
+			assertTrue(expected.getMessage().contains("restore the previous control-point configuration"));
 		}
 	}
 

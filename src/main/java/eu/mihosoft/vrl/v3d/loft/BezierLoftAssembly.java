@@ -31,80 +31,108 @@ final class BezierLoftAssembly {
 	}
 
 	static Result assemble(List<Polygon> world, List<Integer> candidates) throws Throwable {
-		if (candidates.size() < 2 || candidates.get(0) != 0
-				|| candidates.get(candidates.size() - 1) != world.size() - 1)
-			throw new IllegalArgumentException("Bezier loft candidates must retain both endpoint profiles");
-		int previous = -1;
-		for (int index : candidates) {
-			if (index <= previous || index >= world.size())
-				throw new IllegalArgumentException(
-						"Bezier loft candidate indices must be strictly increasing and in range");
-			previous = index;
-		}
-		try {
-			return new Result(build(world, candidates), candidates);
-		} catch (IllegalArgumentException geometricFailure) {
-			// Retry closed prefixes; a locally valid segment can still cross an earlier cap or segment;
-		}
-		List<Integer> accepted = new ArrayList<>();
-		accepted.add(0);
-		for (int position = 1; position < candidates.size(); position++) {
-			int candidate = candidates.get(position);
-			accepted.add(candidate);
-			while (true) {
-				try {
-					CSG mesh = build(world, accepted);
-					if (candidate == world.size() - 1)
-						return new Result(mesh, accepted);
-					break;
-				} catch (IllegalArgumentException failure) {
-					if (candidate != world.size() - 1) {
-						accepted.remove(accepted.size() - 1);
-						break;
+		try (LoftTiming.Scope timing = LoftTiming.section("assembly.assemble slices=" + candidates.size())) {
+			if (candidates.size() < 2 || candidates.get(0) != 0
+					|| candidates.get(candidates.size() - 1) != world.size() - 1)
+				throw new IllegalArgumentException("Bezier loft candidates must retain both endpoint profiles");
+			int previous = -1;
+			for (int index : candidates) {
+				if (index <= previous || index >= world.size())
+					throw new IllegalArgumentException(
+							"Bezier loft candidate indices must be strictly increasing and in range");
+				previous = index;
+			}
+			try (LoftTiming.Scope attemptTiming = LoftTiming
+					.section("assembly.fullAttempt slices=" + candidates.size())) {
+				return new Result(build(world, candidates), candidates);
+			} catch (IllegalArgumentException geometricFailure) {
+				try (LoftTiming.Scope rejected = LoftTiming
+						.section("assembly.fullRejected reason=" + geometricFailure.getMessage())) {
+				}
+			}
+			// Keep both endpoints and skip any interior section that cannot join the accepted prefix.
+			List<Integer> accepted = new ArrayList<>();
+			accepted.add(candidates.get(0));
+			int retry = 0;
+			for (int position = 1; position < candidates.size() - 1; position++) {
+				int candidate = candidates.get(position);
+				accepted.add(candidate);
+				try (LoftTiming.Scope candidateTiming = LoftTiming
+						.section("assembly.candidate index=" + candidate + " accepted=" + accepted)) {
+					build(world, accepted);
+				} catch (IllegalArgumentException skipped) {
+					accepted.remove(accepted.size() - 1);
+					try (LoftTiming.Scope rejected = LoftTiming.section("assembly.candidateRejected index=" + candidate
+							+ " accepted=" + accepted + " reason=" + skipped.getMessage())) {
 					}
-					if (accepted.size() == 2)
-						throw new IllegalArgumentException(
-								"Bezier loft cannot connect its endpoint profiles after "
-										+ "dropping all interacting interior slices; only one usable profile remains",
+				}
+			}
+			int endpoint = candidates.get(candidates.size() - 1);
+			while (true) {
+				accepted.add(endpoint);
+				try (LoftTiming.Scope retryTiming = LoftTiming.section(
+						"assembly.retry index=" + retry++ + " to=" + endpoint + " slices=" + accepted.size())) {
+					return new Result(build(world, accepted), accepted);
+				} catch (IllegalArgumentException failure) {
+					accepted.remove(accepted.size() - 1);
+					try (LoftTiming.Scope rejected = LoftTiming.section("assembly.endpointRejected to=" + endpoint
+							+ " accepted=" + accepted + " reason=" + failure.getMessage())) {
+					}
+					if (accepted.size() == 1)
+						throw new IllegalArgumentException("Bezier loft cannot connect its endpoint profiles; "
+								+ "restore the previous control-point configuration. Cause: " + failure.getMessage(),
 								failure);
-					accepted.remove(accepted.size() - 2);
+					accepted.remove(accepted.size() - 1);
 				}
 			}
 		}
-		throw new AssertionError("Endpoint assembly must succeed or throw");
 	}
 
 	private static CSG build(List<Polygon> world, List<Integer> indices) throws Throwable {
-		requireHalfspace(world.get(indices.get(1)), world.get(0), 1);
-		if (indices.get(indices.size() - 1) == world.size() - 1)
-			requireHalfspace(world.get(indices.get(indices.size() - 2)), world.get(world.size() - 1), -1);
-		ArrayList<Polygon> faces = new ArrayList<>();
-		for (int i = 0; i < indices.size() - 1; i++) {
-			Polygon a = world.get(indices.get(i)), b = world.get(indices.get(i + 1));
-			CSG segment = Loft.polygons(a, b, Loft.Mode.OPTIMIZED);
-			for (Polygon face : segment.generatePolygonsFromMesh()) {
-				if (i > 0 && onPlane(face, a) || i < indices.size() - 2 && onPlane(face, b))
-					continue;
-				faces.add(face);
+		try (LoftTiming.Scope timing = LoftTiming.section("assembly.build slices=" + indices.size())) {
+			requireHalfspace(world.get(indices.get(1)), world.get(0), 1);
+			if (indices.get(indices.size() - 1) == world.size() - 1)
+				requireHalfspace(world.get(indices.get(indices.size() - 2)), world.get(world.size() - 1), -1);
+			ArrayList<Polygon> faces = new ArrayList<>();
+			for (int i = 0; i < indices.size() - 1; i++) {
+				try (LoftTiming.Scope segmentTiming = LoftTiming.section(
+						"assembly.segment index=" + i + " from=" + indices.get(i) + " to=" + indices.get(i + 1))) {
+					Polygon a = world.get(indices.get(i)), b = world.get(indices.get(i + 1));
+					// Prepared sections share template indices; bending must not rematch their vertices.
+					CSG segment = Loft.polygons(a, b, Loft.Mode.FAST);
+					try (LoftTiming.Scope capTiming = LoftTiming.section("assembly.stripCaps index=" + i)) {
+						for (Polygon face : segment.generatePolygonsFromMesh()) {
+							if (i > 0 && onPlane(face, a) || i < indices.size() - 2 && onPlane(face, b))
+								continue;
+							faces.add(face);
+						}
+					}
+				}
 			}
+			CSG mesh;
+			try (LoftTiming.Scope indexTiming = LoftTiming.section("assembly.index faces=" + faces.size())) {
+				mesh = new CSG().processPolygonsToTriangles(faces, CSG.VertexIndexing.EXACT);
+			}
+			LoftTopology.validateClosedEdges(mesh);
+			try (LoftTiming.Scope intersectionTiming = LoftTiming
+					.section("assembly.globalIntersection faces=" + faces.size())) {
+				LoftGeometry.validateMesh(faces);
+			}
+			CSGManifold3d backend = new CSGManifold3d();
+			try {
+				Loft.measured(backend, mesh);
+			} finally {
+				backend.close();
+			}
+			return mesh;
 		}
-		CSG mesh = new CSG().processPolygonsToTriangles(faces, CSG.VertexIndexing.EXACT);
-		LoftTopology.validateClosedEdges(mesh);
-		LoftGeometry.validateMesh(faces);
-		CSGManifold3d backend = new CSGManifold3d();
-		try {
-			Loft.measured(backend, mesh);
-		} finally {
-			backend.close();
-		}
-		return mesh;
 	}
 
 	private static void requireHalfspace(Polygon profile, Polygon endpoint, int direction) {
 		Vector3d origin = endpoint.getPoints().get(0), normal = endpoint.getPlane().getNormal();
 		for (Vector3d point : profile.getPoints())
 			if (!(direction * point.minus(origin).dot(normal) > Plane.getEPSILON()))
-				throw new IllegalArgumentException("Bezier loft shortcut reverses an endpoint tangent");
+				throw new IllegalArgumentException("Bezier loft section reverses an endpoint tangent");
 	}
 
 	private static boolean onPlane(Polygon face, Polygon plane) {

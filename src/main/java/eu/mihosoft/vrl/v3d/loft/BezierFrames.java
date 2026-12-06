@@ -10,17 +10,19 @@ import javax.vecmath.Quat4d;
 /** Rotation-minimizing stations with interpolated endpoint rotation corrections. */
 final class BezierFrames {
 	static List<Transform> sample(CubicBezierPath path, int count) {
-		List<Transform> frames = new ArrayList<>();
-		Vector3d previous = path.tangent(0), x = CubicBezierPath.initialX(previous);
-		for (int i = 0; i < count; i++) {
-			double t = path.parameter(path.length * i / (count - 1));
-			Vector3d z = path.tangent(t);
-			if (i > 0)
-				x = CubicBezierPath.transport(x, previous, z);
-			frames.add(CubicBezierPath.frame(x, z, path.point(t)));
-			previous = z;
+		try (LoftTiming.Scope timing = LoftTiming.section("frames.sample slices=" + count)) {
+			List<Transform> frames = new ArrayList<>();
+			Vector3d previous = path.tangent(0), x = CubicBezierPath.initialX(previous);
+			for (int i = 0; i < count; i++) {
+				double t = path.parameter(path.length * i / (count - 1));
+				Vector3d z = path.tangent(t);
+				if (i > 0)
+					x = CubicBezierPath.transport(x, previous, z);
+				frames.add(CubicBezierPath.frame(x, z, path.point(t)));
+				previous = z;
+			}
+			return frames;
 		}
-		return frames;
 	}
 
 	static Transform align(Transform frame, Transform contact) {
@@ -35,20 +37,22 @@ final class BezierFrames {
 	}
 
 	static void constrain(List<Transform> frames, Transform first, Transform last) {
-		Quat4d a = correction(frames.get(0), first);
-		Quat4d b = correction(frames.get(frames.size() - 1), last);
-		for (int i = 0; i < frames.size(); i++) {
-			Matrix4d source = frames.get(i).getInternalMatrix();
-			double x = source.m03, y = source.m13, z = source.m23;
-			Quat4d q = new Quat4d();
-			q.interpolate(a, b, (double) i / (frames.size() - 1));
-			Matrix4d rotation = new Matrix4d();
-			rotation.set(q);
-			rotation.mul(source);
-			rotation.m03 = x;
-			rotation.m13 = y;
-			rotation.m23 = z;
-			frames.set(i, new Transform(rotation));
+		try (LoftTiming.Scope timing = LoftTiming.section("frames.constrain slices=" + frames.size())) {
+			Quat4d a = correction(frames.get(0), first);
+			Quat4d b = correction(frames.get(frames.size() - 1), last);
+			for (int i = 0; i < frames.size(); i++) {
+				Matrix4d source = frames.get(i).getInternalMatrix();
+				double x = source.m03, y = source.m13, z = source.m23;
+				Quat4d q = new Quat4d();
+				q.interpolate(a, b, (double) i / (frames.size() - 1));
+				Matrix4d rotation = new Matrix4d();
+				rotation.set(q);
+				rotation.mul(source);
+				rotation.m03 = x;
+				rotation.m13 = y;
+				rotation.m23 = z;
+				frames.set(i, new Transform(rotation));
+			}
 		}
 	}
 

@@ -5,7 +5,6 @@ import eu.mihosoft.vrl.v3d.ColinearPointsException;
 import eu.mihosoft.vrl.v3d.Extrude;
 import eu.mihosoft.vrl.v3d.Plane;
 import eu.mihosoft.vrl.v3d.Polygon;
-import eu.mihosoft.vrl.v3d.Slice;
 import eu.mihosoft.vrl.v3d.Transform;
 import eu.mihosoft.vrl.v3d.Vector3d;
 import eu.mihosoft.vrl.v3d.ext.org.poly2tri.PolygonUtil;
@@ -45,31 +44,35 @@ public final class BezierLoft {
 
 	public static BezierLoft prepare(Polygon first, Polygon second, Vector3d start, Vector3d control1,
 			Vector3d control2, Vector3d end, int sectionCount, double displayThickness) throws Throwable {
-		return prepareLocal(flatten(first), flatten(second), start, control1, control2, end, sectionCount,
-				displayThickness);
+		try (LoftTiming.Scope timing = LoftTiming.section("prepare slices=" + sectionCount)) {
+			return prepareLocal(flatten(first), flatten(second), start, control1, control2, end, sectionCount,
+					displayThickness);
+		}
 	}
 
 	/** Preserves collection-relative XY offsets and contact-plane orientation; frame translations are ignored. */
 	public static BezierLoft prepare(Polygon first, Polygon second, Vector3d start, Vector3d control1,
 			Vector3d control2, Vector3d end, int sectionCount, double displayThickness, Transform firstFrame,
 			Transform secondFrame) throws Throwable {
-		if (sectionCount < 2)
-			throw new IllegalArgumentException("At least two sections are required");
-		CubicBezierPath path = new CubicBezierPath(start, control1, control2, end);
-		List<Transform> frames = BezierFrames.sample(path, sectionCount);
-		Transform initial = BezierFrames.align(frames.get(0), firstFrame);
-		Transform terminal = BezierFrames.align(frames.get(sectionCount - 1), secondFrame);
-		BezierLoft loft = prepareLocal(inPathFrame(first, firstFrame, initial),
-				inPathFrame(second, secondFrame, terminal), start, control1, control2, end, sectionCount,
-				displayThickness);
-		loft.contactFrames = Optional.of(java.util.Arrays.asList(initial, terminal));
-		BezierFrames.constrain(frames, initial, terminal);
-		loft.transforms.clear();
-		loft.transforms.addAll(frames);
-		loft.world.clear();
-		for (int i = 0; i < sectionCount; i++)
-			loft.world.add(loft.local.get(i).transformed(frames.get(i)));
-		return loft;
+		try (LoftTiming.Scope timing = LoftTiming.section("prepare.contactFrames slices=" + sectionCount)) {
+			if (sectionCount < 2)
+				throw new IllegalArgumentException("At least two sections are required");
+			CubicBezierPath path = new CubicBezierPath(start, control1, control2, end);
+			List<Transform> frames = BezierFrames.sample(path, sectionCount);
+			Transform initial = BezierFrames.align(frames.get(0), firstFrame);
+			Transform terminal = BezierFrames.align(frames.get(sectionCount - 1), secondFrame);
+			BezierLoft loft = prepareLocal(inPathFrame(first, firstFrame, initial),
+					inPathFrame(second, secondFrame, terminal), start, control1, control2, end, sectionCount,
+					displayThickness);
+			loft.contactFrames = Optional.of(java.util.Arrays.asList(initial, terminal));
+			BezierFrames.constrain(frames, initial, terminal);
+			loft.transforms.clear();
+			loft.transforms.addAll(frames);
+			loft.world.clear();
+			for (int i = 0; i < sectionCount; i++)
+				loft.world.add(loft.local.get(i).transformed(frames.get(i)));
+			return loft;
+		}
 	}
 
 	private static Polygon inPathFrame(Polygon polygon, Transform contact, Transform pathFrame)
@@ -91,61 +94,93 @@ public final class BezierLoft {
 
 	private static BezierLoft prepareLocal(Polygon first, Polygon second, Vector3d start, Vector3d control1,
 			Vector3d control2, Vector3d end, int sectionCount, double displayThickness) throws Throwable {
-		Objects.requireNonNull(first, "first");
-		Objects.requireNonNull(second, "second");
-		if (sectionCount < 2)
-			throw new IllegalArgumentException("At least two sections are required");
-		if (!Double.isFinite(displayThickness) || displayThickness <= Plane.getEPSILON())
-			throw new IllegalArgumentException("Display thickness must exceed model resolution");
-		CubicBezierPath path = new CubicBezierPath(start, control1, control2, end);
-		Polygon a = first, b = second;
-		CSG straight = Loft.polygons(a, b.transformed(new Transform().translateZ(path.length)), Loft.Mode.SMOOTH_RULED,
-				new Loft.SearchOptions(16, 65536, 32, sectionCount - 1, 1));
-		List<Polygon> local = new ArrayList<>(), world = new ArrayList<>();
-		List<Transform> transforms = new ArrayList<>();
-		List<CSG> displays = new ArrayList<>();
-		CSGManifold3d backend = new CSGManifold3d();
-		try {
-			Vector3d previous = path.tangent(0), x = CubicBezierPath.initialX(previous);
-			for (int i = 0; i < sectionCount; i++) {
-				double distance = path.length * ((double) i / (sectionCount - 1));
-				Polygon section;
-				if (i == 0)
-					section = a.clone();
-				else if (i == sectionCount - 1)
-					section = b.clone();
-				else {
-					List<Polygon> contours = Slice.atHeight(straight, distance, backend);
-					if (contours.size() != 1)
-						throw new IllegalArgumentException(
-								"Bezier template slice must have exactly one simple contour, without holes");
-					section = atZero(contours.get(0));
-					LoftGeometry.validateContour(section);
-				}
-				double t = path.parameter(distance);
-				Vector3d z = path.tangent(t);
-				if (i > 0)
-					x = CubicBezierPath.transport(x, previous, z);
-				Transform frame = CubicBezierPath.frame(x, z, path.point(t));
-				previous = z;
-				local.add(section);
-				transforms.add(frame);
-				world.add(section.transformed(frame));
-				Polygon lower = section.transformed(new Transform().translateZ(-displayThickness / 2));
-				Polygon upper = section.transformed(new Transform().translateZ(displayThickness / 2));
-				ArrayList<Polygon> previewFaces = new ArrayList<>();
-				previewFaces.addAll(PolygonUtil.triangulatePolygon(lower.flipped()));
-				previewFaces.addAll(PolygonUtil.triangulatePolygon(upper));
-				previewFaces.addAll(Extrude.monotoneExtrude(upper, lower));
-				CSG preview = new CSG().processPolygonsToTriangles(previewFaces, CSG.VertexIndexing.EXACT);
-				LoftTopology.validateClosedEdges(preview);
-				Loft.measured(backend, preview);
-				displays.add(preview);
+		try (LoftTiming.Scope timing = LoftTiming.section("prepare.local slices=" + sectionCount)) {
+			Objects.requireNonNull(first, "first");
+			Objects.requireNonNull(second, "second");
+			if (sectionCount < 2)
+				throw new IllegalArgumentException("At least two sections are required");
+			if (!Double.isFinite(displayThickness) || displayThickness <= Plane.getEPSILON())
+				throw new IllegalArgumentException("Display thickness must exceed model resolution");
+			CubicBezierPath path = new CubicBezierPath(start, control1, control2, end);
+			LoftSmoothRuled ruled = new LoftSmoothRuled(first,
+					second.transformed(new Transform().translateZ(path.length)),
+					new Loft.SearchOptions(16, 65536, 32, sectionCount - 1, 1));
+			Polygon a = ruled.first, b = atZero(ruled.second);
+			ArrayList<Polygon> templateFaces = new ArrayList<>();
+			try (LoftTiming.Scope templateTiming = LoftTiming.section("prepare.templateFaces")) {
+				templateFaces.addAll(PolygonUtil.triangulatePolygon(a.flipped()));
+				templateFaces.addAll(PolygonUtil.triangulatePolygon(ruled.second.clone()));
+				templateFaces.addAll(ruled.sides);
 			}
-		} finally {
-			backend.close();
+			CSG straight;
+			try (LoftTiming.Scope indexTiming = LoftTiming
+					.section("prepare.templateIndex faces=" + templateFaces.size())) {
+				straight = new CSG().processPolygonsToTriangles(templateFaces, CSG.VertexIndexing.EXACT);
+			}
+			LoftTopology.validateClosedEdges(straight);
+			List<Polygon> local = new ArrayList<>(), world = new ArrayList<>();
+			List<Transform> transforms = new ArrayList<>();
+			List<CSG> displays = new ArrayList<>();
+			CSGManifold3d backend = new CSGManifold3d();
+			try {
+				Loft.measured(backend, straight);
+				Vector3d previous = path.tangent(0), x = CubicBezierPath.initialX(previous);
+				for (int i = 0; i < sectionCount; i++) {
+					try (LoftTiming.Scope sliceTiming = LoftTiming.section("prepare.slice index=" + i)) {
+						double distance = path.length * ((double) i / (sectionCount - 1));
+						Polygon section;
+						try (LoftTiming.Scope interpolationTiming = LoftTiming.section(
+								"prepare.slice.interpolation index=" + i + " points=" + a.getVertices().size())) {
+							if (i == 0)
+								section = a.clone();
+							else if (i == sectionCount - 1)
+								section = b.clone();
+							else {
+								// Sample the same ruled generators at every station; retain their paired vertex order.
+								List<Vector3d> points = new ArrayList<>();
+								List<Vector3d> firstPoints = a.getPoints(), lastPoints = b.getPoints();
+								for (int vertex = 0; vertex < firstPoints.size(); vertex++) {
+									Vector3d from = firstPoints.get(vertex), to = lastPoints.get(vertex);
+									points.add(from.plus(to.minus(from).times((double) i / (sectionCount - 1))));
+								}
+								section = Polygon.fromPoints(points);
+								LoftGeometry.validateContour(section);
+							}
+						}
+						double t = path.parameter(distance);
+						Vector3d z = path.tangent(t);
+						if (i > 0)
+							x = CubicBezierPath.transport(x, previous, z);
+						Transform frame = CubicBezierPath.frame(x, z, path.point(t));
+						previous = z;
+						local.add(section);
+						transforms.add(frame);
+						world.add(section.transformed(frame));
+						Polygon lower = section.transformed(new Transform().translateZ(-displayThickness / 2));
+						Polygon upper = section.transformed(new Transform().translateZ(displayThickness / 2));
+						ArrayList<Polygon> previewFaces = new ArrayList<>();
+						try (LoftTiming.Scope triangulationTiming = LoftTiming
+								.section("prepare.slice.displayTriangulation index=" + i + " points="
+										+ section.getVertices().size())) {
+							previewFaces.addAll(PolygonUtil.triangulatePolygon(lower.flipped()));
+							previewFaces.addAll(PolygonUtil.triangulatePolygon(upper));
+							previewFaces.addAll(Extrude.monotoneExtrude(upper, lower));
+						}
+						CSG preview;
+						try (LoftTiming.Scope indexTiming = LoftTiming
+								.section("prepare.slice.index index=" + i + " faces=" + previewFaces.size())) {
+							preview = new CSG().processPolygonsToTriangles(previewFaces, CSG.VertexIndexing.EXACT);
+						}
+						LoftTopology.validateClosedEdges(preview);
+						Loft.measured(backend, preview);
+						displays.add(preview);
+					}
+				}
+			} finally {
+				backend.close();
+			}
+			return new BezierLoft(path.length, straight, local, world, transforms, displays);
 		}
-		return new BezierLoft(path.length, straight, local, world, transforms, displays);
 	}
 
 	private static Polygon atZero(Polygon p) throws ColinearPointsException {

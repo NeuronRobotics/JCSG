@@ -17,46 +17,50 @@ final class CubicBezierPath {
 	private final double tolerance;
 
 	CubicBezierPath(Vector3d p, Vector3d q, Vector3d r, Vector3d s) {
-		this.p = Objects.requireNonNull(p, "start").clone();
-		this.q = Objects.requireNonNull(q, "control1").clone();
-		this.r = Objects.requireNonNull(r, "control2").clone();
-		this.s = Objects.requireNonNull(s, "end").clone();
-		for (Vector3d v : Arrays.asList(p, q, r, s))
-			if (!Double.isFinite(v.x) || !Double.isFinite(v.y) || !Double.isFinite(v.z))
-				throw new IllegalArgumentException("Bezier controls must be finite");
-		c = q.minus(p).times(3);
-		b = r.minus(q).minus(q.minus(p)).times(6);
-		a = s.minus(r).minus(r.minus(q).times(2)).plus(q.minus(p)).times(3);
-		double scale = q.minus(p).magnitude() + r.minus(q).magnitude() + s.minus(r).magnitude();
-		if (!(scale > Plane.getEPSILON()) || !Double.isFinite(scale))
-			throw new IllegalArgumentException("Bezier path has zero or unrepresentable length");
-		tolerance = scale * 1e-10;
-		// Every interior stationary point is a root of each derivative component;
-		int axis = 0;
-		for (int i = 1; i < 3; i++)
-			if (Math.abs(component(a, i)) + Math.abs(component(b, i)) + Math.abs(component(c, i)) > Math
-					.abs(component(a, axis)) + Math.abs(component(b, axis)) + Math.abs(component(c, axis)))
-				axis = i;
-		double aa = component(a, axis), bb = component(b, axis), cc = component(c, axis);
-		if (aa == 0) {
-			if (bb != 0)
-				checkStationary(-cc / bb, scale);
-		} else {
-			double d = bb * bb - 4 * aa * cc;
-			if (d >= 0) {
-				double root = -0.5 * (bb + Math.copySign(Math.sqrt(d), bb));
-				checkStationary(root / aa, scale);
-				if (root != 0)
-					checkStationary(cc / root, scale);
+		try (LoftTiming.Scope timing = LoftTiming.section("path.construct")) {
+			this.p = Objects.requireNonNull(p, "start").clone();
+			this.q = Objects.requireNonNull(q, "control1").clone();
+			this.r = Objects.requireNonNull(r, "control2").clone();
+			this.s = Objects.requireNonNull(s, "end").clone();
+			for (Vector3d v : Arrays.asList(p, q, r, s))
+				if (!Double.isFinite(v.x) || !Double.isFinite(v.y) || !Double.isFinite(v.z))
+					throw new IllegalArgumentException("Bezier controls must be finite");
+			c = q.minus(p).times(3);
+			b = r.minus(q).minus(q.minus(p)).times(6);
+			a = s.minus(r).minus(r.minus(q).times(2)).plus(q.minus(p)).times(3);
+			double scale = q.minus(p).magnitude() + r.minus(q).magnitude() + s.minus(r).magnitude();
+			if (!(scale > Plane.getEPSILON()) || !Double.isFinite(scale))
+				throw new IllegalArgumentException("Bezier path has zero or unrepresentable length");
+			tolerance = scale * 1e-10;
+			// Every interior stationary point is a root of each derivative component;
+			int axis = 0;
+			for (int i = 1; i < 3; i++)
+				if (Math.abs(component(a, i)) + Math.abs(component(b, i)) + Math.abs(component(c, i)) > Math
+						.abs(component(a, axis)) + Math.abs(component(b, axis)) + Math.abs(component(c, axis)))
+					axis = i;
+			double aa = component(a, axis), bb = component(b, axis), cc = component(c, axis);
+			if (aa == 0) {
+				if (bb != 0)
+					checkStationary(-cc / bb, scale);
+			} else {
+				double d = bb * bb - 4 * aa * cc;
+				if (d >= 0) {
+					double root = -0.5 * (bb + Math.copySign(Math.sqrt(d), bb));
+					checkStationary(root / aa, scale);
+					if (root != 0)
+						checkStationary(cc / root, scale);
+				}
+			}
+			try (LoftTiming.Scope arcTiming = LoftTiming.section("path.arcLength")) {
+				integrate(0, 1, tolerance, true);
+				double total = 0;
+				for (double[] cell : table) {
+					total += cell[1];
+					cell[1] = total;
+				}
+				length = total;
 			}
 		}
-		integrate(0, 1, tolerance, true);
-		double total = 0;
-		for (double[] cell : table) {
-			total += cell[1];
-			cell[1] = total;
-		}
-		length = total;
 	}
 
 	private static double component(Vector3d v, int i) {
