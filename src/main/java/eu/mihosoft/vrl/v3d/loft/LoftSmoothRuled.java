@@ -1,7 +1,6 @@
 package eu.mihosoft.vrl.v3d.loft;
 
 import eu.mihosoft.vrl.v3d.ColinearPointsException;
-import eu.mihosoft.vrl.v3d.Extrude;
 import eu.mihosoft.vrl.v3d.Plane;
 import eu.mihosoft.vrl.v3d.Polygon;
 import eu.mihosoft.vrl.v3d.Vector3d;
@@ -38,8 +37,8 @@ final class LoftSmoothRuled {
 			List<Polygon> mesh;
 			try {
 				Mapping refined = mapping.refine(options.contourSegments);
-				start = Polygon.fromPoints(refined.a, a.getStorage());
-				end = Polygon.fromPoints(refined.b, b.getStorage());
+				start = correspondencePolygon(refined.a, a);
+				end = correspondencePolygon(refined.b, b);
 				mesh = bands(start, end, options.surfaceSegments);
 				LoftGeometry.validateMesh(mesh);
 			} catch (IllegalArgumentException | ColinearPointsException rejected) {
@@ -66,28 +65,15 @@ final class LoftSmoothRuled {
 	}
 
 	static List<Polygon> bands(Polygon a, Polygon b, int segments) throws ColinearPointsException {
-		List<Polygon> result = new ArrayList<>();
-		List<Vector3d> startPoints = a.getPoints(), endPoints = b.getPoints();
-		Polygon previous = a;
-		for (int row = 1; row <= segments; row++) {
-			Polygon next;
-			if (row == segments) {
-				next = b;
-			} else {
-				List<Vector3d> points = new ArrayList<>();
-				for (int i = 0; i < startPoints.size(); i++) {
-					Vector3d p = startPoints.get(i), q = endPoints.get(i);
-					points.add(p.plus(q.minus(p).times((double) row / segments)));
-				}
-				next = Polygon.fromPoints(points, a.getStorage());
-			}
-			List<Polygon> strip = Extrude.monotoneExtrude(next, previous);
-			if (strip.size() != 2 * startPoints.size())
-				throw new IllegalArgumentException("Degenerate ruled strip");
-			result.addAll(strip);
-			previous = next;
-		}
-		return result;
+		return LoftRuledBands.build(a, b, segments);
+	}
+
+	private static Polygon correspondencePolygon(List<Vector3d> points, Polygon source) throws ColinearPointsException {
+		Polygon polygon = Polygon.fromPoints(points, source.getStorage());
+		// Polygon normalization must not remove indices from a paired contour;
+		if (polygon.getVertices().size() != points.size())
+			throw new IllegalArgumentException("Ruled contour loses paired vertices at model resolution");
+		return polygon;
 	}
 
 	static final class Mapping {

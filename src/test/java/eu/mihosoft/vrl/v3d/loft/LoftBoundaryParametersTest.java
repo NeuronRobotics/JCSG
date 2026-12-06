@@ -59,7 +59,7 @@ public class LoftBoundaryParametersTest {
 		Polygon first = Polygon.fromPoints(new Vector3d(0, 0, 0), new Vector3d(edge, 0, 0), new Vector3d(edge, edge, 0),
 				new Vector3d(0, edge, 0));
 		Polygon second = first.transformed(new eu.mihosoft.vrl.v3d.Transform().translateZ(10));
-		LoftSmoothRuled ruled = new LoftSmoothRuled(first, second, new Loft.SearchOptions(16, 65536, 32, 1, 1));
+		LoftSmoothRuled ruled = new LoftSmoothRuled(first, second, new Loft.SearchOptions(16, 65536, 32, 11, 1));
 		assertEquals(4, ruled.first.getPoints().size());
 		assertEquals(4, ruled.second.getPoints().size());
 		for (Vector3d original : first.getPoints())
@@ -79,7 +79,8 @@ public class LoftBoundaryParametersTest {
 						new Vector3d(targetSize, targetSize, 10), new Vector3d(0, targetSize, 10));
 				if (reverse)
 					second = second.flipped();
-				LoftSmoothRuled ruled = new LoftSmoothRuled(first, second, new Loft.SearchOptions(16, 65536, 32, 1, 1));
+				LoftSmoothRuled ruled = new LoftSmoothRuled(first, second,
+						new Loft.SearchOptions(16, 65536, 32, 11, 1));
 				for (Vector3d original : first.getPoints())
 					assertTrue(containsExactly(ruled.first.getPoints(), original));
 				for (Vector3d original : second.getPoints())

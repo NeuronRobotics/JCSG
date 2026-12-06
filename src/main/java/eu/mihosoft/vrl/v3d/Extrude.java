@@ -620,6 +620,8 @@ public class Extrude {
 	}
 
 	public static List<Polygon> monotoneExtrude(Polygon polygon2, Polygon polygon1) {
+		if (polygon1.getVertices().size() != polygon2.getVertices().size())
+			throw new IllegalArgumentException("Monotone extrusion requires equal vertex counts");
 		List<Polygon> newPolygons = new ArrayList<>();
 
 		int numvertices = polygon1.getVertices().size();
