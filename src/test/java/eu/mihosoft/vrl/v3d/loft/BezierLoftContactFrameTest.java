@@ -47,10 +47,24 @@ public class BezierLoftContactFrameTest {
 		assertEquals(60, loft.toCSG().getVolume(), 1e-6);
 	}
 
-	@Test(expected = IllegalArgumentException.class)
-	public void rejectsNonNormalEndpointTangent() throws Throwable {
-		BezierLoft.prepare(profile(), profile(), new Vector3d(0, 0, 0), new Vector3d(1, 0, 10), new Vector3d(0, 0, 20),
-				new Vector3d(0, 0, 30), 5, 0.1, new Transform(), new Transform());
+	@Test
+	public void freeTangentsKeepContactPosesAndPreviewDoesNotAssemble() throws Throwable {
+		Vector3d start = new Vector3d(0, 0, 0), end = new Vector3d(0, 0, 30);
+		Vector3d first = new Vector3d(5, -3, 10), second = new Vector3d(-4, 2, 20);
+		Transform contact = new Transform().rotZ(25);
+		BezierLoft loft = BezierLoft.prepare(profile(), profile(), start, first, second, end, 7, 0.1, contact, contact);
+		assertEndpoint(profile(), contact, start, loft.getSections().get(0));
+		assertEndpoint(profile(), contact, end, loft.getSections().get(6));
+		assertFalse(loft.getRetainedSectionIndices().isPresent());
+		java.util.List<eu.mihosoft.vrl.v3d.CSG> preview = loft.previewControlPoints(start, new Vector3d(8, 4, 9),
+				new Vector3d(-6, -3, 21), end);
+		assertEquals(7, preview.size());
+		assertFalse(loft.getRetainedSectionIndices().isPresent());
+		assertEquals(loft.getDisplaySections().get(0).transformed(loft.getTransforms().get(0)).getBounds().getMinZ(),
+				preview.get(0).getBounds().getMinZ(), 1e-8);
+		assertEquals(loft.getDisplaySections().get(6).transformed(loft.getTransforms().get(6)).getBounds().getMaxZ(),
+				preview.get(6).getBounds().getMaxZ(), 1e-8);
+		assertTrue(loft.toCSG().getVolume() > 0);
 	}
 
 	@Test

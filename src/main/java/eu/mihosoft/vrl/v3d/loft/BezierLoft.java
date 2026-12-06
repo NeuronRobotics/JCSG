@@ -24,6 +24,7 @@ public final class BezierLoft {
 	private final List<Polygon> local, world;
 	private final List<Transform> transforms;
 	private final List<CSG> displays;
+	private Optional<List<Transform>> contactFrames = Optional.empty();
 	private Optional<BezierLoftAssembly.Result> result = Optional.empty();
 	private Optional<List<Integer>> assembledCandidates = Optional.empty();
 
@@ -55,16 +56,20 @@ public final class BezierLoft {
 		if (sectionCount < 2)
 			throw new IllegalArgumentException("At least two sections are required");
 		CubicBezierPath path = new CubicBezierPath(start, control1, control2, end);
-		Vector3d previous = path.tangent(0), x = CubicBezierPath.initialX(previous);
-		Transform initial = CubicBezierPath.frame(x, previous, new Vector3d(0, 0, 0));
-		for (int i = 1; i < sectionCount; i++) {
-			Vector3d tangent = path.tangent(path.parameter(path.length * i / (sectionCount - 1)));
-			x = CubicBezierPath.transport(x, previous, tangent);
-			previous = tangent;
-		}
-		Transform terminal = CubicBezierPath.frame(x, previous, new Vector3d(0, 0, 0));
-		return prepareLocal(inPathFrame(first, firstFrame, initial), inPathFrame(second, secondFrame, terminal), start,
-				control1, control2, end, sectionCount, displayThickness);
+		List<Transform> frames = BezierFrames.sample(path, sectionCount);
+		Transform initial = BezierFrames.align(frames.get(0), firstFrame);
+		Transform terminal = BezierFrames.align(frames.get(sectionCount - 1), secondFrame);
+		BezierLoft loft = prepareLocal(inPathFrame(first, firstFrame, initial),
+				inPathFrame(second, secondFrame, terminal), start, control1, control2, end, sectionCount,
+				displayThickness);
+		loft.contactFrames = Optional.of(java.util.Arrays.asList(initial, terminal));
+		BezierFrames.constrain(frames, initial, terminal);
+		loft.transforms.clear();
+		loft.transforms.addAll(frames);
+		loft.world.clear();
+		for (int i = 0; i < sectionCount; i++)
+			loft.world.add(loft.local.get(i).transformed(frames.get(i)));
+		return loft;
 	}
 
 	private static Polygon inPathFrame(Polygon polygon, Transform contact, Transform pathFrame)
@@ -171,6 +176,18 @@ public final class BezierLoft {
 			maxY = Math.max(maxY, v.y);
 		}
 		return flat.transformed(new Transform().translate(-(minX + maxX) / 2, -(minY + maxY) / 2, 0));
+	}
+
+	/** Repositions prepared display slices only; no slicing, meshing, or retained-station mutation. */
+	public List<CSG> previewControlPoints(Vector3d start, Vector3d control1, Vector3d control2, Vector3d end) {
+		List<Transform> frames = BezierFrames.sample(new CubicBezierPath(start, control1, control2, end),
+				getSectionCount());
+		if (contactFrames.isPresent())
+			BezierFrames.constrain(frames, contactFrames.get().get(0), contactFrames.get().get(1));
+		List<CSG> preview = new ArrayList<>();
+		for (int i = 0; i < displays.size(); i++)
+			preview.add(displays.get(i).transformed(frames.get(i)));
+		return Collections.unmodifiableList(preview);
 	}
 
 	public double getArcLength() {
