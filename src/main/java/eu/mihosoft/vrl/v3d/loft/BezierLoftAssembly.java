@@ -42,9 +42,11 @@ final class BezierLoftAssembly {
 							"Bezier loft candidate indices must be strictly increasing and in range");
 				previous = index;
 			}
+			// Segments are reused across every pruning attempt of this loft.
+			BezierLoftSegments segments = new BezierLoftSegments(world);
 			try (LoftTiming.Scope attemptTiming = LoftTiming
 					.section("assembly.fullAttempt slices=" + candidates.size())) {
-				return new Result(build(world, candidates), candidates);
+				return new Result(build(segments, candidates), candidates);
 			} catch (IllegalArgumentException geometricFailure) {
 				try (LoftTiming.Scope rejected = LoftTiming
 						.section("assembly.fullRejected reason=" + geometricFailure.getMessage())) {
@@ -64,13 +66,13 @@ final class BezierLoftAssembly {
 					int candidate = candidates.get(nextLeft++);
 					List<Integer> trial = new ArrayList<>(left);
 					trial.add(candidate);
-					if (joins(world, trial, "start", candidate))
+					if (joins(segments, trial, "start", candidate))
 						left = trial;
 				} else {
 					int candidate = candidates.get(nextRight--);
 					List<Integer> trial = new ArrayList<>(right);
 					trial.add(0, candidate);
-					if (joins(world, trial, "end", candidate))
+					if (joins(segments, trial, "end", candidate))
 						right = trial;
 				}
 				fromStart = !fromStart;
@@ -82,7 +84,7 @@ final class BezierLoftAssembly {
 				joined.addAll(right);
 				try (LoftTiming.Scope retryTiming = LoftTiming
 						.section("assembly.retry index=" + retry++ + " joined=" + joined)) {
-					return new Result(build(world, joined), joined);
+					return new Result(build(segments, joined), joined);
 				} catch (IllegalArgumentException failure) {
 					try (LoftTiming.Scope rejected = LoftTiming.section(
 							"assembly.endpointRejected joined=" + joined + " reason=" + failure.getMessage())) {
@@ -103,10 +105,10 @@ final class BezierLoftAssembly {
 	}
 
 	/** True when the growing chain still lofts; a touching or crossing section is skipped. */
-	private static boolean joins(List<Polygon> world, List<Integer> trial, String side, int candidate)
+	private static boolean joins(BezierLoftSegments segments, List<Integer> trial, String side, int candidate)
 			throws Throwable {
 		try (LoftTiming.Scope scope = LoftTiming.section("assembly.candidate side=" + side + " index=" + candidate)) {
-			build(world, trial);
+			build(segments, trial);
 			return true;
 		} catch (IllegalArgumentException skipped) {
 			try (LoftTiming.Scope rejected = LoftTiming.section("assembly.candidateRejected side=" + side + " index="
@@ -116,19 +118,15 @@ final class BezierLoftAssembly {
 		}
 	}
 
-	private static CSG build(List<Polygon> world, List<Integer> indices) throws Throwable {
+	private static CSG build(BezierLoftSegments segments, List<Integer> indices) throws Throwable {
 		try (LoftTiming.Scope timing = LoftTiming.section("assembly.build slices=" + indices.size())) {
 			ArrayList<Polygon> faces = new ArrayList<>();
 			for (int i = 0; i < indices.size() - 1; i++) {
 				try (LoftTiming.Scope segmentTiming = LoftTiming.section(
 						"assembly.segment index=" + i + " from=" + indices.get(i) + " to=" + indices.get(i + 1))) {
-					Polygon a = world.get(indices.get(i)), b = world.get(indices.get(i + 1));
-					// Prepared sections share template indices; bending must not rematch their vertices.
-					// The merged faces are validated once below, so per-segment side validation would repeat it.
-					CSG segment = Loft.polygons(a, b, Loft.Mode.FAST, Loft.SearchOptions.DEFAULT,
-							Loft.Validation.DEFERRED);
+					Polygon a = segments.profile(indices.get(i)), b = segments.profile(indices.get(i + 1));
 					try (LoftTiming.Scope capTiming = LoftTiming.section("assembly.stripCaps index=" + i)) {
-						for (Polygon face : segment.generatePolygonsFromMesh()) {
+						for (Polygon face : segments.faces(indices.get(i), indices.get(i + 1))) {
 							if (i > 0 && onPlane(face, a) || i < indices.size() - 2 && onPlane(face, b))
 								continue;
 							faces.add(face);
