@@ -122,6 +122,7 @@ final class BezierLoftAssembly {
 		try (LoftTiming.Scope timing = LoftTiming.section("assembly.build slices=" + indices.size())) {
 			ArrayList<Polygon> faces = new ArrayList<>();
 			for (int i = 0; i < indices.size() - 1; i++) {
+				CSG.getProgressMoniter().progressUpdate(i, indices.size() - 1, "Bezier loft assembly", null);
 				try (LoftTiming.Scope segmentTiming = LoftTiming.section(
 						"assembly.segment index=" + i + " from=" + indices.get(i) + " to=" + indices.get(i + 1))) {
 					Polygon a = segments.profile(indices.get(i)), b = segments.profile(indices.get(i + 1));

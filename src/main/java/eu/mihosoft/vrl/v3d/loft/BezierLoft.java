@@ -126,6 +126,7 @@ public final class BezierLoft {
 				Loft.measured(backend, straight);
 				Vector3d previous = path.tangent(0), x = CubicBezierPath.initialX(previous);
 				for (int i = 0; i < sectionCount; i++) {
+					CSG.getProgressMoniter().progressUpdate(i, sectionCount, "Bezier loft slicing", null);
 					try (LoftTiming.Scope sliceTiming = LoftTiming.section("prepare.slice index=" + i)) {
 						double distance = path.length * ((double) i / (sectionCount - 1));
 						Polygon section;

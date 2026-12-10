@@ -1,5 +1,6 @@
 package eu.mihosoft.vrl.v3d.loft;
 
+import eu.mihosoft.vrl.v3d.CSG;
 import eu.mihosoft.vrl.v3d.Plane;
 import eu.mihosoft.vrl.v3d.Polygon;
 import eu.mihosoft.vrl.v3d.Vertex;
@@ -116,6 +117,7 @@ final class LoftGeometry {
 		/** Checks and inserts every face of the associated list not yet processed. */
 		void validateAll() {
 			while (checked < faces.size()) {
+				CSG.getProgressMoniter().progressUpdate(checked, faces.size(), "Bezier loft validation", null);
 				if (!accepts(checked))
 					throw new IllegalArgumentException("Loft triangles intersect outside their shared edge or vertex");
 				add(checked);
