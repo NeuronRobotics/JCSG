@@ -2,6 +2,7 @@ package eu.mihosoft.vrl.v3d.loft;
 
 import eu.mihosoft.vrl.v3d.Plane;
 import eu.mihosoft.vrl.v3d.Polygon;
+import eu.mihosoft.vrl.v3d.Vertex;
 import eu.mihosoft.vrl.v3d.Vector3d;
 
 import java.util.ArrayList;
@@ -51,7 +52,7 @@ final class LoftGeometry {
 
 	static void validateMesh(List<Polygon> faces) {
 		try (LoftTiming.Scope timing = LoftTiming.section("geometry.validateMesh faces=" + faces.size())) {
-			MeshIndex index = new MeshIndex(faces);
+			MeshIndex index = new MeshIndex();
 			for (Polygon face : faces) {
 				if (!index.accepts(face))
 					throw new IllegalArgumentException("Loft triangles intersect outside their shared edge or vertex");
@@ -62,38 +63,42 @@ final class LoftGeometry {
 
 	static final class MeshIndex {
 		private final Quadtree tree = new Quadtree();
-		private final int axis;
-
-		MeshIndex(List<Polygon> faces) {
-			List<Vector3d> points = new ArrayList<>();
-			for (Polygon face : faces)
-				points.addAll(face.getPoints());
-			axis = projectionAxis(points);
-		}
+		/** Thinnest dimension of the associated face list; fixed once it is known. */
+		private int axis = -1;
 
 		void add(Polygon polygon) {
-			Face face = new Face(polygon, axis);
+			Face face = new Face(polygon.getVertices(), axis(polygon));
 			tree.insert(face.bounds, face);
 		}
 
 		boolean accepts(Polygon polygon) {
-			Face a = new Face(polygon, axis);
+			Face a = new Face(polygon.getVertices(), axis(polygon));
 			for (Object candidate : tree.query(a.bounds)) {
 				Face b = (Face) candidate;
-				if (!a.bounds.intersects(b.bounds) || a.maxZ + Plane.getEPSILON() < b.minZ
-						|| b.maxZ + Plane.getEPSILON() < a.minZ)
+				if (!a.bounds.intersects(b.bounds))
+					continue;
+				// Disjoint projected bounds already exclude most pairs; the thin-axis
+				// slab test excludes the rest before any triangle math runs;
+				if (a.maxZ + Plane.getEPSILON() < b.minZ || b.maxZ + Plane.getEPSILON() < a.minZ)
 					continue;
 				List<Vector3d> shared = new ArrayList<>();
-				for (Vector3d p : a.points)
-					for (Vector3d q : b.points)
-						if (TriangleIncidence.same(p, q))
-							shared.add(p);
-				if (shared.size() == 3 || TriangleIncidence.crosses(a.points, b.points, shared)
-						|| TriangleIncidence.crosses(b.points, a.points, shared)) {
+				for (Vertex vertex : a.vertices)
+					for (Vertex other : b.vertices)
+						if (TriangleIncidence.same(vertex.pos, other.pos))
+							shared.add(vertex.pos);
+				if (shared.size() == 3 || TriangleIncidence.crosses(a.vertices, b.vertices, shared)
+						|| TriangleIncidence.crosses(b.vertices, a.vertices, shared)) {
 					return false;
 				}
 			}
 			return true;
+		}
+
+		/** The list's thinnest axis; computed once from the first face and reused. */
+		private int axis(Polygon polygon) {
+			if (axis < 0)
+				axis = projectionAxis(polygon.getPoints());
+			return axis;
 		}
 	}
 
@@ -117,15 +122,16 @@ final class LoftGeometry {
 	}
 
 	private static final class Face {
-		final List<Vector3d> points;
+		final List<Vertex> vertices;
 		final Envelope bounds = new Envelope();
 		double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
 
-		Face(Polygon polygon, int axis) {
-			points = polygon.getPoints();
-			if (points.size() != 3)
+		Face(List<Vertex> vertices, int axis) {
+			this.vertices = vertices;
+			if (vertices.size() != 3)
 				throw new IllegalArgumentException("Loft requires triangle faces");
-			for (Vector3d p : points) {
+			for (Vertex vertex : vertices) {
+				Vector3d p = vertex.pos;
 				bounds.expandToInclude(coordinate(p, (axis + 1) % 3), coordinate(p, (axis + 2) % 3));
 				minZ = Math.min(minZ, coordinate(p, axis));
 				maxZ = Math.max(maxZ, coordinate(p, axis));

@@ -1,6 +1,7 @@
 package eu.mihosoft.vrl.v3d.loft;
 
 import eu.mihosoft.vrl.v3d.Vector3d;
+import eu.mihosoft.vrl.v3d.Vertex;
 import eu.mihosoft.vrl.v3d.Plane;
 import java.math.BigDecimal;
 import java.util.List;
@@ -12,17 +13,17 @@ final class TriangleIncidence {
 	private TriangleIncidence() {
 	}
 
-	static boolean crosses(List<Vector3d> a, List<Vector3d> b, List<Vector3d> shared) {
-		Vector3d normal = b.get(1).minus(b.get(0)).cross(b.get(2).minus(b.get(0)));
+	static boolean crosses(List<Vertex> a, List<Vertex> b, List<Vector3d> shared) {
+		Vector3d normal = pos(b.get(1)).minus(pos(b.get(0))).cross(pos(b.get(2)).minus(pos(b.get(0))));
 		int axis = Math.abs(normal.x) >= Math.max(Math.abs(normal.y), Math.abs(normal.z))
 				? 0
 				: Math.abs(normal.y) >= Math.abs(normal.z) ? 1 : 2;
 		// Preserve plane-resolution policy only when both entire faces occupy the same plane slab;
 		boolean coplanar = onPlane(a, b) && onPlane(b, a);
 		for (int i = 0; i < 3; i++) {
-			Vector3d p = a.get(i), q = a.get((i + 1) % 3);
-			int dp = coplanar ? 0 : orient(b.get(0), b.get(1), b.get(2), p);
-			int dq = coplanar ? 0 : orient(b.get(0), b.get(1), b.get(2), q);
+			Vector3d p = pos(a.get(i)), q = pos(a.get((i + 1) % 3));
+			int dp = coplanar ? 0 : orient(pos(b.get(0)), pos(b.get(1)), pos(b.get(2)), p);
+			int dq = coplanar ? 0 : orient(pos(b.get(0)), pos(b.get(1)), pos(b.get(2)), q);
 			if (dp != 0 && dp == dq)
 				continue;
 			if (dp == 0 && inside(p, b, axis) && !allowed(p, shared))
@@ -31,7 +32,7 @@ final class TriangleIncidence {
 				return true;
 			if (dp == 0 && dq == 0) {
 				for (int j = 0; j < 3; j++) {
-					Vector3d r = b.get(j), s = b.get((j + 1) % 3);
+					Vector3d r = pos(b.get(j)), s = pos(b.get((j + 1) % 3));
 					int pr = orient2(p, q, r, axis), ps = orient2(p, q, s, axis);
 					int rp = orient2(r, s, p, axis), rq = orient2(r, s, q, axis);
 					if (pr * ps < 0 && rp * rq < 0)
@@ -42,9 +43,9 @@ final class TriangleIncidence {
 						return true;
 				}
 			} else if (dp != 0 && dq != 0) {
-				int x = orient(p, q, b.get(0), b.get(1));
-				int y = orient(p, q, b.get(1), b.get(2));
-				int z = orient(p, q, b.get(2), b.get(0));
+				int x = orient(p, q, pos(b.get(0)), pos(b.get(1)));
+				int y = orient(p, q, pos(b.get(1)), pos(b.get(2)));
+				int z = orient(p, q, pos(b.get(2)), pos(b.get(0)));
 				if ((x >= 0 && y >= 0 && z >= 0) || (x <= 0 && y <= 0 && z <= 0))
 					return true;
 			}
@@ -52,13 +53,19 @@ final class TriangleIncidence {
 		return false;
 	}
 
-	private static boolean onPlane(List<Vector3d> points, List<Vector3d> plane) {
-		Vector3d origin = plane.get(0);
-		Vector3d normal = plane.get(1).minus(origin).cross(plane.get(2).minus(origin)).normalized();
-		for (Vector3d p : points)
+	private static boolean onPlane(List<Vertex> points, List<Vertex> plane) {
+		Vector3d origin = pos(plane.get(0));
+		Vector3d normal = pos(plane.get(1)).minus(origin).cross(pos(plane.get(2)).minus(origin)).normalized();
+		for (Vertex vertex : points) {
+			Vector3d p = pos(vertex);
 			if (Math.abs(normal.dot(p.minus(origin))) > Plane.getEPSILON())
 				return false;
+		}
 		return true;
+	}
+
+	private static Vector3d pos(Vertex vertex) {
+		return vertex.pos;
 	}
 
 	private static boolean allowed(Vector3d p, List<Vector3d> shared) {
@@ -80,10 +87,10 @@ final class TriangleIncidence {
 		return a.x == b.x && a.y == b.y && a.z == b.z;
 	}
 
-	private static boolean inside(Vector3d p, List<Vector3d> b, int axis) {
-		int x = orient2(b.get(0), b.get(1), p, axis);
-		int y = orient2(b.get(1), b.get(2), p, axis);
-		int z = orient2(b.get(2), b.get(0), p, axis);
+	private static boolean inside(Vector3d p, List<Vertex> b, int axis) {
+		int x = orient2(pos(b.get(0)), pos(b.get(1)), p, axis);
+		int y = orient2(pos(b.get(1)), pos(b.get(2)), p, axis);
+		int z = orient2(pos(b.get(2)), pos(b.get(0)), p, axis);
 		return (x >= 0 && y >= 0 && z >= 0) || (x <= 0 && y <= 0 && z <= 0);
 	}
 

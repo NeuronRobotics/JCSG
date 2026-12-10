@@ -69,8 +69,10 @@ final class LoftGreedy {
 	static void stitch(List<Vector3d> a, List<Vector3d> b, List<Polygon> faces, int startB, boolean reverse)
 			throws ColinearPointsException {
 		int startA = 0;
-		LoftGeometry.MeshIndex index = new LoftGeometry.MeshIndex(
-				Arrays.asList(Polygon.fromPoints(a), Polygon.fromPoints(b)));
+		// The index lives with the boundary contours and grows with each accepted triangle;
+		LoftGeometry.MeshIndex index = new LoftGeometry.MeshIndex();
+		index.add(Polygon.fromPoints(a));
+		index.add(Polygon.fromPoints(b));
 		int i = 0, j = 0, n = a.size(), m = b.size();
 		Set<Long> bridges = new HashSet<>();
 		while (i < n || j < m) {

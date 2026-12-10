@@ -132,8 +132,8 @@ public class BezierLoftAssemblyTest {
 					for (Vector3d b : side.getPoints())
 						if (TriangleIncidence.same(a, b))
 							shared.add(a);
-				crossesFirstCap |= TriangleIncidence.crosses(cap.getPoints(), side.getPoints(), shared)
-						|| TriangleIncidence.crosses(side.getPoints(), cap.getPoints(), shared);
+				crossesFirstCap |= TriangleIncidence.crosses(cap.getVertices(), side.getVertices(), shared)
+						|| TriangleIncidence.crosses(side.getVertices(), cap.getVertices(), shared);
 			}
 		assertTrue("Nonadjacent final segment crosses the original first cap", crossesFirstCap);
 		CSG crossing = new CSG().processPolygonsToTriangles(faces, CSG.VertexIndexing.EXACT);
