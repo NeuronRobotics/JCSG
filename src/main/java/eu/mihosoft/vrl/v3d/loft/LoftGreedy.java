@@ -69,10 +69,9 @@ final class LoftGreedy {
 	static void stitch(List<Vector3d> a, List<Vector3d> b, List<Polygon> faces, int startB, boolean reverse)
 			throws ColinearPointsException {
 		int startA = 0;
-		// The index lives with the boundary contours and grows with each accepted triangle;
-		LoftGeometry.MeshIndex index = new LoftGeometry.MeshIndex();
-		index.add(Polygon.fromPoints(a));
-		index.add(Polygon.fromPoints(b));
+		// The index lives with the stitched output list and grows as triangles are appended;
+		List<Polygon> seeded = new ArrayList<>(Arrays.asList(Polygon.fromPoints(a), Polygon.fromPoints(b)));
+		LoftGeometry.MeshIndex index = new LoftGeometry.MeshIndex(seeded);
 		int i = 0, j = 0, n = a.size(), m = b.size();
 		Set<Long> bridges = new HashSet<>();
 		while (i < n || j < m) {
@@ -86,7 +85,8 @@ final class LoftGreedy {
 			Polygon triangle = advanceA
 					? Polygon.fromPoints(Arrays.asList(av, an, bv))
 					: Polygon.fromPoints(Arrays.asList(av, bn, bv));
-			if (!index.accepts(triangle)) {
+			seeded.add(triangle);
+			if (!index.accepts(2)) {
 				advanceA = !advanceA;
 				if ((advanceA && !canA) || (!advanceA && !canB))
 					throw new IllegalArgumentException("No nonintersecting contour advancement i=" + i + " j=" + j
@@ -94,11 +94,12 @@ final class LoftGreedy {
 				triangle = advanceA
 						? Polygon.fromPoints(Arrays.asList(av, an, bv))
 						: Polygon.fromPoints(Arrays.asList(av, bn, bv));
-				if (!index.accepts(triangle))
+				seeded.set(2, triangle);
+				if (!index.accepts(2))
 					throw new IllegalArgumentException("No nonintersecting contour advancement i=" + i + " j=" + j
 							+ " startA=" + startA + " startB=" + startB);
 			}
-			index.add(triangle);
+			index.add(2);
 			faces.add(reverse ? triangle.flipped() : triangle);
 			if (advanceA)
 				i++;

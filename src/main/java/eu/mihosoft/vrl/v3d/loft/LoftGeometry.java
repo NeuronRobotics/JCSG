@@ -52,34 +52,53 @@ final class LoftGeometry {
 
 	static void validateMesh(List<Polygon> faces) {
 		try (LoftTiming.Scope timing = LoftTiming.section("geometry.validateMesh faces=" + faces.size())) {
-			MeshIndex index = new MeshIndex();
-			for (Polygon face : faces) {
-				if (!index.accepts(face))
-					throw new IllegalArgumentException("Loft triangles intersect outside their shared edge or vertex");
-				index.add(face);
-			}
+			MeshIndex index = new MeshIndex(faces);
+			index.validateAll();
 		}
 	}
 
+	/**
+	 * Intersection screen kept alongside a face list; it is never rebuilt.
+	 * For each face, only candidates whose projected bounds reach the other
+	 * face's plane slab are examined, so pairs that cannot touch the planes'
+	 * intersection line move along without any triangle test.
+	 */
 	static final class MeshIndex {
 		private final Quadtree tree = new Quadtree();
-		/** Thinnest dimension of the associated face list; fixed once it is known. */
-		private int axis = -1;
+		private final int axis;
+		/** The associated face list; the index is kept alongside it and never rebuilt. */
+		private final List<Polygon> faces;
+		/** Prepared query faces, one per source face, in list order. */
+		private final List<Face> prepared = new ArrayList<>();
+		/** Source faces already checked and inserted, in list order. */
+		private int checked = 0;
 
-		void add(Polygon polygon) {
-			Face face = new Face(polygon.getVertices(), axis(polygon));
-			tree.insert(face.bounds, face);
+		MeshIndex(List<Polygon> faces) {
+			this.faces = faces;
+			// getPoints clones every coordinate; the index only reads them;
+			List<Vector3d> points = new ArrayList<>(faces.size() * 3);
+			for (Polygon face : faces)
+				for (Vertex vertex : face.getVertices())
+					points.add(vertex.pos);
+			axis = projectionAxis(points);
+			for (Polygon face : faces)
+				prepared.add(new Face(face.getVertices(), axis));
 		}
 
-		boolean accepts(Polygon polygon) {
-			Face a = new Face(polygon.getVertices(), axis(polygon));
+		void add(int index) {
+			Face face = prepared.get(index);
+			tree.insert(face.bounds, face);
+			checked = Math.max(checked, index + 1);
+		}
+
+		boolean accepts(int index) {
+			Face a = prepared.get(index);
 			for (Object candidate : tree.query(a.bounds)) {
 				Face b = (Face) candidate;
-				if (!a.bounds.intersects(b.bounds))
-					continue;
-				// Disjoint projected bounds already exclude most pairs; the thin-axis
-				// slab test excludes the rest before any triangle math runs;
-				if (a.maxZ + Plane.getEPSILON() < b.minZ || b.maxZ + Plane.getEPSILON() < a.minZ)
+				// Bounds that do not reach the other face's plane slab cannot touch
+				// the planes' intersection line, so no triangle test runs;
+				if (!a.bounds.intersects(b.bounds) || a.maxZ + Plane.getEPSILON() < b.minZ
+						|| b.maxZ + Plane.getEPSILON() < a.minZ)
 					continue;
 				List<Vector3d> shared = new ArrayList<>();
 				for (Vertex vertex : a.vertices)
@@ -94,11 +113,14 @@ final class LoftGeometry {
 			return true;
 		}
 
-		/** The list's thinnest axis; computed once from the first face and reused. */
-		private int axis(Polygon polygon) {
-			if (axis < 0)
-				axis = projectionAxis(polygon.getPoints());
-			return axis;
+		/** Checks and inserts every face of the associated list not yet processed. */
+		void validateAll() {
+			while (checked < faces.size()) {
+				if (!accepts(checked))
+					throw new IllegalArgumentException("Loft triangles intersect outside their shared edge or vertex");
+				add(checked);
+				checked++;
+			}
 		}
 	}
 
