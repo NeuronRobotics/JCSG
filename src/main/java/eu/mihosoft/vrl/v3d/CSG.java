@@ -1042,6 +1042,7 @@ public class CSG implements IuserAPI, Serializable {
 	public CSG clone() {
 		CSG csg = cloneShallow();
 		CSG historySync = csg.historySync(this);
+		getStorage().getValue("massKg").ifPresent(mass -> historySync.getStorage().set("massKg", mass));
 		historySync.volume = volume;
 		historySync.surfaceArea = surfaceArea;
 		return historySync;
@@ -2541,7 +2542,9 @@ public class CSG implements IuserAPI, Serializable {
 		// if( isMotionLock())
 		// return this.clone();
 		if (getNumberOfTriangles() == 0) {
-			return new CSG();
+			CSG empty = new CSG();
+			getStorage().getValue("massKg").ifPresent(mass -> empty.getStorage().set("massKg", mass));
+			return empty;
 		}
 		CSG csg = clone();
 
@@ -2586,6 +2589,8 @@ public class CSG implements IuserAPI, Serializable {
 			}
 		}
 		CSG historySync = csg.historySync(this);
+		// Native measurement may replace the transformed mesh; retain its known mass.
+		getStorage().getValue("massKg").ifPresent(mass -> historySync.getStorage().set("massKg", mass));
 		return historySync;
 	}
 
