@@ -4855,7 +4855,7 @@ public class CSG implements IuserAPI, Serializable {
 					csg.setColor(color);
 
 				csg = CSG.calculateAreaAndSurfaceArea(csg);
-				if (csg.getVertCount() > 4)
+				if (csg.getVertCount() >= 4)
 					result.add(csg);
 			}
 			return result;
