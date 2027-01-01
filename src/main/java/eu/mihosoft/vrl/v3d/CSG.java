@@ -549,9 +549,16 @@ public class CSG implements IuserAPI, Serializable {
 			return this;
 		manipulator.put(getUniqueId(), m);
 		if (getCurrentMeshView() != null) {
-			getCurrentMeshView().getTransforms().clear();
-			getCurrentMeshView().getTransforms().add(m);
+			getCurrentMeshView().getTransforms().setAll(m);
 		}
+		return this;
+	}
+
+	/** Remove the live frame and any cached mesh transform. */
+	public CSG clearManipulator() {
+		manipulator.remove(getUniqueId());
+		if (getCurrentMeshView() != null)
+			getCurrentMeshView().getTransforms().clear();
 		return this;
 	}
 
